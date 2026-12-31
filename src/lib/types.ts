@@ -109,7 +109,14 @@ export type CoverageCheck = {
   note?: string;
 };
 
+export type RateLimitWindow = {
+  host: string;
+  observedAt: number;
+  retryAt: number | null;
+};
+
 export type CoverageSummary = {
+  rateLimits?: RateLimitWindow[];
   hostsCovered: string[];
   httpRequests: number;
   subdomainsFound: number;
@@ -126,6 +133,7 @@ export type CoverageSummary = {
 };
 
 export type RankedLead = {
+  plainLanguage?: string;
   title: string;
   priority: "high" | "medium" | "low";
   target: string;
@@ -202,6 +210,8 @@ export type ScanRunData = {
   overnight?: OvernightState;
   morningSummary?: MorningSummary;
   history?: SerializedAgentMessage[];
+  chasedLeads?: string[];
+  waitingUntil?: number;
   error?: string;
 };
 
@@ -287,6 +297,7 @@ export type BugType =
   | "other";
 
 export type Finding = {
+  plainLanguage?: string;
   id: string;
   title: string;
   severity: Severity;

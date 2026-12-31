@@ -1,4 +1,5 @@
 import type { CoverageSummary } from "./types";
+import { mergeRateLimits } from "./post-scan";
 
 export function mergeCoverage(prev: CoverageSummary | undefined, delta: CoverageSummary): CoverageSummary {
   if (!prev) return delta;
@@ -16,6 +17,9 @@ export function mergeCoverage(prev: CoverageSummary | undefined, delta: Coverage
     redirectChecks: prev.redirectChecks + delta.redirectChecks,
     blockedOutOfScope: prev.blockedOutOfScope + delta.blockedOutOfScope,
     durationMs: prev.durationMs + delta.durationMs,
+    ...(prev.rateLimits?.length || delta.rateLimits?.length
+      ? { rateLimits: mergeRateLimits(prev.rateLimits, delta.rateLimits) }
+      : {}),
     checks: [],
   };
   merged.checks = [

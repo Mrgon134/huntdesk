@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  Clock3,
   Brain,
   Bug,
   CheckCircle2,
@@ -19,7 +20,9 @@ import {
   Terminal,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Finding, OvernightDuration, ScanPhase, ScanRunData, ScanToolCallLog } from "@/lib/types";
+import { motion, useReducedMotion } from "motion/react";
+import { analyzeNextStep, formatWait, plainFinding, plainLeadAction } from "@/lib/post-scan";
+import type { Finding, OvernightDuration, RankedLead, ScanPhase, ScanRunData, ScanToolCallLog } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
 
 const PHASES: Array<{ id: ScanPhase; label: string }> = [
@@ -38,6 +41,9 @@ type Props = {
   onContinue?: (messageId: string) => void;
   onGoDeeper?: (messageId: string) => void;
   onStartOvernight?: (messageId: string, duration: OvernightDuration) => void;
+  onChaseLead?: (messageId: string, lead: RankedLead) => void;
+  onWaitOvernight?: (messageId: string) => void;
+  savedAt?: number;
   onStop?: () => void;
   onDraftFindingReport?: (finding: Finding) => void;
 };
@@ -182,24 +188,30 @@ export function ScanRunCard({
   onStartOvernight,
   onStop,
   onDraftFindingReport,
+  onChaseLead,
+  onWaitOvernight,
+  savedAt,
 }: Props) {
+  const reduce = useReducedMotion();
   const [overnightOpen, setOvernightOpen] = useState(false);
   const [overnightDuration, setOvernightDuration] = useState<OvernightDuration>("4h");
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!scan.overnight?.active) return;
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    const id = setInterval(() => setNowTick(Date.now()), scan.overnight?.active ? 1000 : 30_000);
     return () => clearInterval(id);
   }, [scan.overnight?.active]);
 
   const phaseIndex = PHASES.findIndex((p) => p.id === scan.phase);
   const findings = scan.findings ?? [];
   const notCovered = scan.verdict?.notCovered ?? scan.notCovered ?? [];
+  const finished = scan.status === "done" || (scan.status === "stopped" && Boolean(scan.verdict));
+  const analysis = analyzeNextStep(scan, savedAt, nowTick);
+  const showRateNotice = analysis.rateLimits.length > 0;
 
-  return (
-    <article className="hd-scan-card">
-      {/* 1. Prominent Verdict Card at the TOP */}
+  const verdictView = (
+    <>
+{/* 1. Prominent Verdict Card at the TOP */}
       {scan.verdict ? (
         <section className="hd-verdict-card" data-status={scan.verdict.status}>
           <div className="hd-verdict-head">
@@ -242,7 +254,13 @@ export function ScanRunCard({
         </section>
       ) : null}
 
-      {/* 2. Overnight Hunt Live Banner */}
+
+    </>
+  );
+
+  const overnightView = (
+    <>
+{/* 2. Overnight Hunt Live Banner */}
       {scan.overnight?.active ? (
         <div className="hd-overnight-banner">
           <div className="hd-overnight-top">
@@ -270,7 +288,13 @@ export function ScanRunCard({
         </div>
       ) : null}
 
-      {/* 3. Morning Summary Card */}
+
+    </>
+  );
+
+  const morningView = (
+    <>
+{/* 3. Morning Summary Card */}
       {scan.morningSummary ? (
         <section className="hd-morning-card">
           <div className="hd-kicker">Morning Summary · Overnight Hunt Finished</div>
@@ -289,7 +313,13 @@ export function ScanRunCard({
         </section>
       ) : null}
 
-      {/* 4. Scan Header & 5-Phase Bar */}
+
+    </>
+  );
+
+  const activityView = (
+    <>
+{/* 4. Scan Header & 5-Phase Bar */}
       <div className="hd-scan-card-head">
         <div className="hd-scan-card-title">
           <Terminal size={14} />
@@ -365,7 +395,13 @@ export function ScanRunCard({
         </div>
       ) : null}
 
-      {/* 6. Error + Retry (never a dead end) */}
+
+    </>
+  );
+
+  const errorView = (
+    <>
+{/* 6. Error + Retry (never a dead end) */}
       {scan.error ? (
         <div className="hd-scan-error">
           <div>{scan.error}</div>
@@ -383,7 +419,13 @@ export function ScanRunCard({
         </div>
       ) : null}
 
-      {scan.summaryMarkdown ? (
+
+    </>
+  );
+
+  const summaryView = (
+    <>
+{scan.summaryMarkdown ? (
         <div className="hd-scan-summary">
           <MarkdownBody text={scan.summaryMarkdown} />
         </div>
@@ -445,7 +487,13 @@ export function ScanRunCard({
         </div>
       ) : null}
 
-      {/* 7. Big Continue / Go Deeper / Overnight Hunt Actions */}
+
+    </>
+  );
+
+  const actionsView = (
+    <>
+{/* 7. Big Continue / Go Deeper / Overnight Hunt Actions */}
       {scan.status !== "running" && !busy ? (
         <div className="hd-scan-actions">
           <div className="hd-scan-action-row">
@@ -515,6 +563,151 @@ export function ScanRunCard({
           ) : null}
         </div>
       ) : null}
+    </>
+  );
+
+  return (
+    <article className={`hd-scan-card${finished || scan.waitingUntil ? " hd-scan-card-guided" : ""}`}>
+      {finished ? (
+        <section className="hd-result-simple hd-verdict-card" data-status={scan.verdict?.status ?? "no_bug_confirmed"}>
+          <div className="hd-verdict-title">
+            {analysis.kind === "bugs" ? null : analysis.kind === "limited" ? <Clock3 size={20} /> : <ShieldCheck size={20} />}
+            <h3>{analysis.verdict}</h3>
+          </div>
+
+          {analysis.findings[0] ? (
+            <div className="hd-result-top-bug">
+              <strong>{plainFinding(analysis.findings[0])}</strong>
+              <span className="hd-help">
+                {analysis.findings[0].reportWorthy
+                  ? "This looks worth reporting to the program."
+                  : "Review it before deciding whether to report it."}
+              </span>
+              {onDraftFindingReport && (analysis.nextLead || analysis.rateLimits.length > 0) ? (
+                <button
+                  type="button"
+                  className="hd-link-btn"
+                  onClick={() => onDraftFindingReport(analysis.findings[0])}
+                >
+                  Write a report about this bug
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {showRateNotice ? (
+            <p className="hd-result-rate">
+              ⏰ This target is rate-limited for ~{formatWait((analysis.topBlocked ? analysis.waitUntil! : analysis.earliest ?? nowTick + 60_000) - nowTick)}.{" "}
+              {analysis.nextLead
+                ? "I'll keep the other leads going."
+                : onStartOvernight
+                  ? "I can check it for you once the website lets us try again."
+                  : "Please try again later."}
+            </p>
+          ) : null}
+
+          {analysis.nextLead && onChaseLead ? (
+            <motion.div initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+              <button
+                type="button"
+                className="hd-btn hd-btn-primary hd-result-primary"
+                disabled={busy}
+                onClick={() => onChaseLead(messageId, analysis.nextLead!)}
+              >
+                <span aria-hidden="true">▶</span>
+                <span>
+                  {analysis.topBlocked ? "Chase the next lead: " : "Chase the top lead: "}
+                  {plainLeadAction(analysis.nextLead)} (recommended)
+                </span>
+              </button>
+            </motion.div>
+          ) : analysis.rateLimits.length > 0 && onWaitOvernight ? (
+            <button
+              type="button"
+              className="hd-btn hd-btn-primary hd-result-primary"
+              disabled={busy}
+              onClick={() => onWaitOvernight(messageId)}
+            >
+              <Moon size={18} />
+              <span>Wait and check again automatically (recommended)</span>
+            </button>
+          ) : analysis.findings[0] && onDraftFindingReport ? (
+            <button
+              type="button"
+              className="hd-btn hd-btn-primary hd-result-primary"
+              disabled={busy}
+              onClick={() => onDraftFindingReport(analysis.findings[0])}
+            >
+              <FileText size={18} />
+              <span>Write a report for this bug (recommended)</span>
+            </button>
+          ) : onGoDeeper ? (
+            <button
+              type="button"
+              className="hd-btn hd-btn-primary hd-result-primary"
+              disabled={busy}
+              onClick={() => onGoDeeper(messageId)}
+            >
+              <span aria-hidden="true">▶</span>
+              <span>Check the website more thoroughly (recommended)</span>
+            </button>
+          ) : null}
+
+          <p className="hd-help hd-result-hint">
+            {analysis.nextLead
+              ? "One click and HuntDesk checks this for you, using only the parts of the website you're allowed to test."
+              : analysis.rateLimits.length > 0
+                ? "HuntDesk will wait without contacting the website, then try again. Keep this tab open."
+                : analysis.findings[0] && onDraftFindingReport
+                  ? "You'll be able to review and edit the report before sharing it."
+                  : "HuntDesk will take it from here after one click."}
+          </p>
+
+        </section>
+      ) : null}
+      {scan.waitingUntil ? (
+        <section className="hd-result-simple hd-verdict-card">
+          <div className="hd-verdict-title">
+            <Clock3 size={20} />
+            <h3>Waiting to check again in ~{formatWait(scan.waitingUntil - nowTick)}</h3>
+          </div>
+          <p className="hd-help">
+            The website asked us to pause. HuntDesk will automatically check again when the wait is over.
+            Keep this tab open until then.
+          </p>
+          {onStop ? (
+            <button type="button" className="hd-btn hd-result-stop" onClick={onStop}>
+              <Square size={13} /> Stop waiting
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+      {!finished && !scan.waitingUntil ? verdictView : null}
+      {!scan.waitingUntil ? overnightView : null}
+      {finished && scan.error ? errorView : null}
+      {finished || scan.waitingUntil ? (
+        <details className="hd-result-more" key={`${scan.passNumber ?? 1}-${scan.waitingUntil ? "wait" : "done"}`}>
+          <summary>
+            <span>See all leads &amp; options</span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </summary>
+          <div className="hd-result-more-body">
+            {finished ? verdictView : null}
+            {actionsView}
+            {morningView}
+            {summaryView}
+            {activityView}
+          </div>
+        </details>
+      ) : (
+        <>
+          {morningView}
+          {activityView}
+          {errorView}
+          {summaryView}
+          {actionsView}
+        </>
+      )}
     </article>
   );
 }

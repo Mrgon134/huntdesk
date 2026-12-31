@@ -10,6 +10,7 @@ import type {
   FreshProgram,
   HuntSession,
   OvernightDuration,
+  RankedLead,
   ScopeCardData,
   TimelineStep,
 } from "@/lib/types";
@@ -38,6 +39,8 @@ type Props = {
   onContinueScan: (messageId: string) => void;
   onGoDeeperScan: (messageId: string) => void;
   onStartOvernight: (messageId: string, duration: OvernightDuration) => void;
+  onChaseLead: (messageId: string, lead: RankedLead) => void;
+  onWaitOvernight: (messageId: string) => void;
   onStopScan: () => void;
   onDraftFindingReport: (finding: Finding) => void;
 };
@@ -194,6 +197,8 @@ export function ChatPanel({
   onContinueScan,
   onGoDeeperScan,
   onStartOvernight,
+  onChaseLead,
+  onWaitOvernight,
   onStopScan,
   onDraftFindingReport,
 }: Props) {
@@ -256,6 +261,9 @@ export function ChatPanel({
                         onContinue={onContinueScan}
                         onGoDeeper={onGoDeeperScan}
                         onStartOvernight={onStartOvernight}
+                        onChaseLead={onChaseLead}
+                        onWaitOvernight={onWaitOvernight}
+                        savedAt={message.createdAt}
                         onStop={onStopScan}
                         onDraftFindingReport={onDraftFindingReport}
                       />

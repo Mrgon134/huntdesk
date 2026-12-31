@@ -1,6 +1,7 @@
 import { OSINT_HOSTS, SafeFetchError, safeFetch, type SafeResponse } from "./safe-fetch";
 import { evaluateScope, extractHosts, parseScopeLines } from "./scope";
-import type { CoverageSummary, ProgramScope } from "./types";
+import type { CoverageSummary, ProgramScope, RateLimitWindow } from "./types";
+import { mergeRateLimits, parseRetryAfter } from "./post-scan";
 
 export type ToolExecOutput = {
   ok: boolean;
@@ -17,6 +18,7 @@ export type ToolExecOutput = {
 export class CoverageTracker {
   private startedAt = Date.now();
   private hosts = new Set<string>();
+  rateLimits: RateLimitWindow[] = [];
   httpRequests = 0;
   subdomainsFound = 0;
   dnsRecords = 0;
@@ -49,6 +51,7 @@ export class CoverageTracker {
       redirectChecks: this.redirectChecks,
       blockedOutOfScope: this.blockedOutOfScope,
       durationMs: Date.now() - this.startedAt,
+      ...(this.rateLimits.length ? { rateLimits: this.rateLimits } : {}),
       checks: [
         { name: "HTTP requests", count: this.httpRequests, status: this.httpRequests > 0 ? "done" : "skipped" },
         { name: "DNS records", count: this.dnsRecords, status: this.dnsRecords > 0 ? "done" : "skipped" },
@@ -306,6 +309,15 @@ async function scopedFetch(
   await sleep(90);
   try {
     const res = await safeFetch(url, { timeoutMs: 6500, maxBytes: 220_000, ...init });
+    if (res.status === 429) {
+      const now = Date.now();
+      const retryAt = parseRetryAfter(res.headers["retry-after"], now);
+      const hosts = new Set([new URL(url).hostname.toLowerCase(), new URL(res.url).hostname.toLowerCase()]);
+      tracker.rateLimits = mergeRateLimits(
+        tracker.rateLimits,
+        [...hosts].map((host) => ({ host, observedAt: now, retryAt })),
+      );
+    }
     return { ok: true, res };
   } catch (err) {
     return {

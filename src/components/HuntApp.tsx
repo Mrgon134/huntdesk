@@ -14,6 +14,7 @@ import { makeRecord, scopeFromLists } from "@/lib/program";
 import { describeModel, hasUsableKey } from "@/lib/providers";
 import { findingToMarkdown, humanizeFinding, sessionReportMarkdown } from "@/lib/report";
 import { mergeCoverage } from "@/lib/coverage";
+import { analyzeNextStep, leadKey } from "@/lib/post-scan";
 import { runScopedScan, type ScanProgress } from "@/lib/scanner";
 import {
   loadHuntSession,
@@ -116,6 +117,35 @@ function durationToMs(duration: OvernightDuration): number | null {
   if (duration === "4h") return 4 * 60 * 60 * 1000;
   if (duration === "8h") return 8 * 60 * 60 * 1000;
   return null;
+}
+
+async function waitForWindow(until: number, signal: AbortSignal, onTick: () => void): Promise<boolean> {
+  while (Date.now() < until) {
+    if (signal.aborted) return false;
+    onTick();
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, Math.max(0, Math.min(1000 * 15, until - Date.now())));
+      signal.addEventListener("abort", done, { once: true });
+    });
+  }
+  return !signal.aborted;
+}
+
+function mergeFocusedLeads(updated: RankedLead[], previous: RankedLead[], focused: RankedLead): RankedLead[] {
+  const merged = [...updated];
+  const keys = new Set(updated.map(leadKey));
+  for (const lead of previous) {
+    const key = leadKey(lead);
+    if (key === leadKey(focused) || keys.has(key)) continue;
+    keys.add(key);
+    merged.push(lead);
+  }
+  return merged;
 }
 
 function findLatestScanMessageId(session: HuntSession): string | null {
@@ -241,6 +271,7 @@ export function HuntApp() {
       updateScanCardById(latestId, (scan) => ({
         ...scan,
         status: scan.status === "running" ? "stopped" : scan.status,
+        waitingUntil: undefined,
         isThinking: false,
         overnight: scan.overnight ? { ...scan.overnight, active: false, wakeLockActive: false } : undefined,
       }));
@@ -533,6 +564,8 @@ export function HuntApp() {
       continuePrompt?: string;
       overnightDuration?: OvernightDuration;
       resumingOvernight?: boolean;
+      waitUntil?: number;
+      focusedLead?: RankedLead;
     }) => {
       if (!sessionRef.current.authorization?.accepted && !sessionRef.current.program.isPracticeLab) {
         toast.error("Confirm authorization before scanning.");
@@ -691,6 +724,31 @@ export function HuntApp() {
       }
 
       const activeScanId = scanMsgId;
+      if (opts.waitUntil) {
+        updateScanCardById(opts.existingMsgId ?? activeScanId, (scan) => ({
+          ...scan,
+          isThinking: false,
+          waitingUntil: opts.waitUntil,
+          reasoning: [...scan.reasoning, "Waiting for the website to allow checks again. No requests will be sent until then."],
+        }));
+        const initialWait = await waitForWindow(opts.waitUntil, signal, () => {
+          setScanProgress({ current: 1, total: 5, label: "Waiting for the website to allow checks again" });
+        });
+        updateScanCardById(opts.existingMsgId ?? activeScanId, (scan) => ({
+          ...scan,
+          waitingUntil: undefined,
+          ...(initialWait ? {} : {
+            status: "stopped" as const,
+            overnight: scan.overnight ? { ...scan.overnight, active: false, wakeLockActive: false } : undefined,
+          }),
+        }));
+        if (!initialWait) {
+          await releaseWakeLock();
+          setBusy(false);
+          setScanProgress(null);
+          return;
+        }
+      }
       let history: SerializedAgentMessage[] = existingScan.history ?? [];
       let passNumber = opts.continuePrompt ? (existingScan.passNumber ?? 1) + 1 : existingScan.passNumber ?? 1;
       let totalSteps = existingScan.stepCount ?? 0;
@@ -792,7 +850,10 @@ export function HuntApp() {
                 coverage: mergedCoverage,
                 findings: allFindings,
                 verdict,
-                rankedLeads: result!.rankedLeads?.length ? result!.rankedLeads : scan.rankedLeads,
+                rankedLeads:
+                  result!.done && opts.focusedLead
+                    ? mergeFocusedLeads(result!.rankedLeads ?? [], existingScan?.rankedLeads ?? [], opts.focusedLead)
+                    : result!.rankedLeads?.length ? result!.rankedLeads : scan.rankedLeads,
                 nextManualTests: result!.nextManualTests?.length ? result!.nextManualTests : scan.nextManualTests,
                 notCovered: result!.notCovered?.length ? result!.notCovered : scan.notCovered,
                 summaryMarkdown: result!.summaryMarkdown || scan.summaryMarkdown,
@@ -848,6 +909,15 @@ export function HuntApp() {
             break;
           }
 
+          if (opts.waitUntil) {
+            updateScanCardById(activeScanId, (scan) => ({
+              ...scan,
+              status: "done",
+              overnight: scan.overnight ? { ...scan.overnight, active: false, wakeLockActive: false } : undefined,
+            }));
+            break;
+          }
+
           // Polite pause between overnight passes, then rotate to next deeper pass
           passNumber += 1;
           nextContinuePrompt = `Start overnight pass #${passNumber}. Rotate to untested in-scope routes, API docs (discover_api_docs), auth flows (inspect_auth_flows), deeper JS params (discover_js_params), and top ranked leads. Do not repeat identical checks already completed.`;
@@ -899,11 +969,15 @@ export function HuntApp() {
     if (msg?.card?.type === "scan" && msg.card.scan.overnight?.active) {
       resumedOvernightRef.current = true;
       toast.message("Resuming saved overnight hunt…");
+      const waitingUntil = msg.card.scan.waitingUntil;
       void runScanPass({
         existingMsgId: latestId,
         mode: "overnight",
         resumingOvernight: true,
-        continuePrompt: "Resumed after page reload. Continue rotating through remaining in-scope leads and passive checks.",
+        waitUntil: waitingUntil,
+        continuePrompt: waitingUntil
+          ? "The waiting period is over. Check the highest-ranked previous lead once, passively and strictly in scope. If the website still returns 429, stop and report it."
+          : "Resumed after page reload. Continue rotating through remaining in-scope leads and passive checks.",
       });
     }
   }, [live, runScanPass]);
@@ -936,6 +1010,74 @@ export function HuntApp() {
         mode: "deep",
         continuePrompt:
           "Go deeper on the top leads and all confirmed in-scope hosts (including any newly confirmed subdomains): run discover_api_docs, inspect_auth_flows, discover_js_params, and targeted passive checks on newly discovered routes. Stay passive and strictly in scope.",
+      });
+    },
+    [runScanPass],
+  );
+
+  const handleChaseLead = useCallback(
+    (msgId: string, lead: RankedLead) => {
+      const msg = sessionRef.current.messages.find((m) => m.id === msgId);
+      if (msg?.card?.type !== "scan") return;
+      const scan = msg.card.scan;
+      const state = analyzeNextStep(scan, msg.createdAt);
+      const blocked = state.rateLimits.map((r) => r.host + " (until " + new Date(r.end).toISOString() + ")");
+      updateScanCardById(msgId, (current) => ({
+        ...current,
+        chasedLeads: [...new Set([...(current.chasedLeads ?? []), leadKey(lead)])],
+      }));
+      const remaining = (scan.rankedLeads ?? []).filter((l) => leadKey(l) !== leadKey(lead));
+      void runScanPass({
+        existingMsgId: msgId,
+        mode: "deep",
+        focusedLead: lead,
+        continuePrompt:
+          "Chase ONLY this one selected lead now: " + JSON.stringify(lead) +
+          ". Stay passive, low-impact, and strictly within confirmed in-scope hosts. " +
+          (blocked.length ? "Do NOT send any requests to these rate-limited hosts, and do not try to bypass their limits: " + blocked.join(", ") + ". " : "") +
+          "Do not make state-changing requests. When this lead has been investigated, finish with the usual JSON report. " +
+          "Keep the remaining unchecked leads in rankedLeads, ordered by value, and drop this selected lead unless it still needs follow-up. " +
+          "Remaining leads: " + JSON.stringify(remaining) +
+          ". Add a plainLanguage description to each finding and lead for a non-technical user.",
+      });
+    },
+    [runScanPass, updateScanCardById],
+  );
+
+  const handleWaitOvernight = useCallback(
+    (msgId: string) => {
+      const msg = sessionRef.current.messages.find((m) => m.id === msgId);
+      if (msg?.card?.type !== "scan") return;
+      const state = analyzeNextStep(msg.card.scan, msg.createdAt);
+      const lead = state.leads.find((l) => state.rateLimits.some((r) => {
+        try {
+          return new URL(/^https?:\/\//i.test(l.target) ? l.target : "https://" + l.target).hostname.toLowerCase() === r.host;
+        } catch {
+          return false;
+        }
+      })) ?? state.leads[0];
+      const waitUntil = lead
+        ? (state.rateLimits.find((r) => {
+            try {
+              return new URL(/^https?:\/\//i.test(lead.target) ? lead.target : "https://" + lead.target).hostname.toLowerCase() === r.host;
+            } catch {
+              return false;
+            }
+          })?.end ?? state.earliest ?? Date.now())
+        : (state.earliest ?? Date.now());
+      const remaining = Math.max(0, waitUntil - Date.now());
+      const duration: OvernightDuration =
+        remaining < 55 * 60_000 ? "1h" :
+        remaining < 3.75 * 3600_000 ? "4h" :
+        remaining < 7.75 * 3600_000 ? "8h" : "until_stopped";
+      void runScanPass({
+        existingMsgId: msgId,
+        mode: "overnight",
+        overnightDuration: duration,
+        continuePrompt: "The waiting period is over. " +
+          (lead ? "Investigate this lead only: " + JSON.stringify(lead) + ". " : "Recheck the previously rate-limited areas once. ") +
+          "Stay passive and strictly in scope. If the website still returns 429, stop and report it.",
+        waitUntil: waitUntil + 1500,
       });
     },
     [runScanPass],
@@ -1613,6 +1755,8 @@ export function HuntApp() {
           onContinueScan={handleContinueScan}
           onGoDeeperScan={handleGoDeeperScan}
           onStartOvernight={handleStartOvernight}
+          onChaseLead={handleChaseLead}
+          onWaitOvernight={handleWaitOvernight}
           onStopScan={panicStop}
           onDraftFindingReport={draftFindingReport}
         />

@@ -98,6 +98,9 @@ function buildFinding(raw: NonNullable<LlmFinalReport["findings"]>[number], boun
   return {
     id: createId("finding"),
     title: raw.title,
+      ...(typeof (raw as { plainLanguage?: unknown }).plainLanguage === "string"
+        ? { plainLanguage: (raw as unknown as { plainLanguage: string }).plainLanguage.slice(0, 240) }
+        : {}),
     severity,
     confidence,
     reportWorthy,
@@ -152,6 +155,7 @@ When you have gathered enough real evidence for this pass (or when asked to fina
   "findings": [
     {
       "title": "...",
+      "plainLanguage": "One plain sentence a non-technical person understands",
       "severity": "critical|high|medium|low|info",
       "confidence": "high|medium|low",
       "reportWorthy": true,
@@ -167,7 +171,7 @@ When you have gathered enough real evidence for this pass (or when asked to fina
     }
   ],
   "rankedLeads": [
-    { "title": "...", "priority": "high|medium|low", "target": "https://...", "reason": "...", "nextStep": "..." }
+    { "title": "...", "plainLanguage": "check if applicant resumes are exposed", "priority": "high|medium|low", "target": "https://...", "reason": "...", "nextStep": "..." }
   ],
   "nextManualTests": ["Concrete manual test 1...", "Concrete manual test 2..."]
 }
@@ -175,7 +179,10 @@ When you have gathered enough real evidence for this pass (or when asked to fina
 STRICT RULES:
 - Only include a finding in "findings" if backed by REAL observed request/response evidence from a tool call.
 - Never invent bugs. Be honest about confidence and whether an item is report-worthy for this program's bounty table.
-- Always list what was NOT covered in "notCovered".`;
+- Always list what was NOT covered in "notCovered".
+- Order rankedLeads from highest to lowest value. Give every lead and finding a short plainLanguage description for a non-technical user, without security jargon or parameter names.
+- Respect rate limits (HTTP 429). Do not contact a rate-limited host or try to bypass its limit before its retry-after window ends.
+- When the user asks to chase one specific lead, investigate only that lead, keep any other still-relevant unchecked leads in the final rankedLeads, and stop by reporting the result.`;
 }
 
 export async function POST(request: Request) {
