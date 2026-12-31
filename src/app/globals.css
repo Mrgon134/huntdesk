@@ -2401,3 +2401,35 @@ html.dark .hd-overlay {
 .hd-report-parts .hd-md h3 {
   font-size: 13px;
 }
+
+.hd-report-submit-warning,
+.hd-report-download > .hd-report-submit-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 0 100%;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 6px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-radius: var(--hd-radius-md);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.hd-report-submit-warning > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warn);
+}
+.hd-report-submit-warning strong {
+  display: block;
+  color: var(--text);
+  margin-bottom: 2px;
+  font-weight: 650;
+}
+.hd-report-submit-warning p {
+  margin: 0;
+}

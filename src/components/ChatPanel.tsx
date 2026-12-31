@@ -349,7 +349,7 @@ export function ChatPanel({
                           const card = message.card;
                           if (card?.type !== "report") return null;
                           const found = findReportFinding(card.markdown, session);
-                          return found ? <ReportDownload finding={found} /> : null;
+                          return found ? <ReportDownload finding={found} hideWarning /> : null;
                         })()}
                         <div className="hd-chips" style={{ marginTop: 10 }}>
 

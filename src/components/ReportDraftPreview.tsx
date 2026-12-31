@@ -6,6 +6,7 @@ import { buildEvidenceReport, findingEvidence, reportToMarkdown } from "@/lib/ev
 import { BODY_LABEL, splitReportMarkdown, TITLE_LABEL } from "@/lib/report-parts";
 import type { Finding, HuntSession } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
+import { ReportSubmissionWarning } from "./ReportSubmissionWarning";
 
 export function findReportFinding(markdown: string, session: HuntSession): Finding | undefined {
   const { title } = splitReportMarkdown(markdown);
@@ -48,6 +49,7 @@ export function ReportDraftPreview({ markdown, session }: { markdown: string; se
 
   return (
     <div className="hd-report-parts">
+      <ReportSubmissionWarning finding={finding} markdown={body} />
       <p className="hd-help hd-report-parts-intro">
         Isi dua kolom terpisah di halaman submit. Klik tombol salin, lalu paste ke kolom yang sesuai.
       </p>

@@ -28,13 +28,18 @@ export function humanizeFinding(finding: Finding, session: HuntSession): Finding
 export function findingToMarkdown(finding: Finding, session: HuntSession): string {
   const item = humanizeFinding(finding, session);
   const prefs = session.reportPrefs;
+  const inconsistentInfo = item.severity === "info" && ((item.cvssScore ?? 0) > 0 || Boolean(item.cvssVector));
+  const cvssScore = inconsistentInfo ? undefined : item.cvssScore;
+  const cvssVector = inconsistentInfo ? "" : item.cvssVector;
+  const poc = (item.poc || "").trim();
+  const duplicatePoc = !poc || poc === (item.steps || "").trim();
   const bounty = estimateBounty(item.severity, session.record?.bounty?.min, session.record?.bounty?.max);
   const lines = [
     `# ${item.title}`,
     "",
     `**Program:** ${session.program.name || "Untitled program"}`,
-    `**Severity:** ${item.severity}${item.cvssScore != null ? ` (${item.cvssScore})` : ""}`,
-    item.cvssVector ? `**CVSS:** ${item.cvssVector}` : "",
+    `**Severity:** ${item.severity}${cvssScore != null ? ` (${cvssScore})` : ""}`,
+    cvssVector ? `**CVSS:** ${cvssVector}` : "",
     `**Asset:** ${item.asset || "See scope"}`,
     bounty ? `**Bounty range estimate:** ${session.record?.bounty?.currency ?? "USD"} ${bounty.low}–${bounty.high}` : "",
     "",
@@ -43,9 +48,7 @@ export function findingToMarkdown(finding: Finding, session: HuntSession): strin
     "",
     "## Steps to reproduce",
     item.steps,
-    "",
-    "## Proof of concept",
-    item.poc || item.steps,
+    ...(duplicatePoc ? [] : ["", "## Proof of concept", poc]),
     "",
     "## Impact",
     item.businessImpact || item.impact,

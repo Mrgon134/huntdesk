@@ -5,6 +5,7 @@ import { Download, FileText } from "lucide-react";
 import { buildEvidenceReport, findingEvidence, reportFilename, reportToMarkdown } from "@/lib/evidence-report";
 import { labelReportMarkdown } from "@/lib/report-parts";
 import type { Finding, HuntSession } from "@/lib/types";
+import { ReportSubmissionWarning } from "./ReportSubmissionWarning";
 
 export const ReportSessionContext = createContext<HuntSession | null>(null);
 
@@ -19,7 +20,7 @@ function save(data: BlobPart, type: string, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export function ReportDownload({ finding }: { finding: Finding }) {
+export function ReportDownload({ finding, hideWarning = false }: { finding: Finding; hideWarning?: boolean }) {
   const session = useContext(ReportSessionContext);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,6 +49,7 @@ export function ReportDownload({ finding }: { finding: Finding }) {
 
   return (
     <div className="hd-report-download" role="group" aria-label={"Download report: " + finding.title}>
+      {hideWarning ? null : <ReportSubmissionWarning finding={finding} />}
       <span><Download size={13} aria-hidden="true" /> Download Report</span>
       <button type="button" className="hd-btn hd-btn-xs" disabled={busy} onClick={() => void download("pdf")}>
         <FileText size={12} aria-hidden="true" /> {busy ? "Generating PDF…" : "Download PDF"}

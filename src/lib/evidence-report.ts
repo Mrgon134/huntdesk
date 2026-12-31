@@ -1,4 +1,5 @@
 import { PLATFORM_LABELS } from "./program";
+import { reportSubmissionWarning } from "./report-warning";
 import type { Finding, HuntSession } from "./types";
 
 const UNKNOWN = "isi sesuai halaman program";
@@ -179,6 +180,8 @@ export function buildEvidenceReport(f: Finding, session: HuntSession | null): Re
   const platformLabel = isKnown && platform ? PLATFORM_LABELS[platform]
     : platform === "practice" || current?.program.isPracticeLab ? "Practice Lab (demo)" : UNKNOWN;
   p("Bagian ini cuma panduan buat lu. Jangan ikut ditempel ke laporan.");
+  const warning = reportSubmissionWarning(f);
+  if (warning) p(warning.title + ". " + warning.text);
   p("Platform: " + platformLabel);
   p("Tujuan submit: " + (destination || UNKNOWN));
   if (note && !destination) p(note);
