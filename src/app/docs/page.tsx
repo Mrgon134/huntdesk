@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { PRODUCT_NAME, VIKEY_SIGNUP_URL } from "@/lib/product";
+import { VIKEY_UNCENSORED_MODELS } from "@/lib/providers";
 
 export const metadata: Metadata = {
   title: `Docs · ${PRODUCT_NAME}`,
-  description: "How to set up HuntDesk, stay in scope, and send a report.",
+  description: "How to set up HuntDesk models, confirm scope, run the live tool-calling scan agent, and send a report.",
 };
 
 export default function DocsPage() {
@@ -16,21 +17,23 @@ export default function DocsPage() {
         <p className="hd-kicker">Docs · Panduan</p>
         <h1>How to use HuntDesk</h1>
         <p className="hd-doc-lead">
-          HuntDesk is a chat. Paste a bug bounty post, a program link, or type <code>scan fresh</code>.
-          You do not fill a scope form. HuntDesk reads the program, asks once if you are allowed to
-          test it, then scans that surface.
+          HuntDesk is a chat-first bug bounty agent. Paste a bug bounty post, a program link, or type{" "}
+          <code>scan fresh</code>. HuntDesk fetches the program page server-side, extracts real scope
+          using your AI model, asks once for authorization, and streams every live tool call right into
+          the chat.
         </p>
         <p className="hd-help">
-          HuntDesk itu chat. Tempel postingan bug bounty, link program, atau ketik <code>scan fresh</code>.
-          Tidak perlu isi form scope.
+          HuntDesk itu chat agent. Tempel postingan bug bounty, link program, atau ketik{" "}
+          <code>scan fresh</code>. Semua langkah recon &amp; pengecekan jalan live dan transparan di chat.
         </p>
 
         <section>
-          <h2>1. Add a key</h2>
+          <h2>1. Add a key &amp; pick a model</h2>
           <p>
-            Open <strong>Menu → Settings</strong>. Leave Vikey selected. Paste your API key, then click
-            <strong> Save key and load models</strong>. The key stays in this browser. HuntDesk has no
-            account and no login.
+            Click the <strong>model pill</strong> in the top-right header (or open{" "}
+            <strong>Menu → Model &amp; Settings</strong>). Leave <strong>Vikey</strong> selected, paste
+            your API key, and click <strong>Save key &amp; load models</strong>. Your key stays in this
+            browser — HuntDesk has no login and no database.
           </p>
           <p>
             Belum punya key? Daftar di Vikey:{" "}
@@ -39,49 +42,79 @@ export default function DocsPage() {
             </a>
           </p>
           <p>
-            Leave <strong>Normal</strong>, or pick <strong>Uncensored</strong> if you want fewer refusals.
-            HuntDesk sets the uncensored model for you. Other providers: OpenAI, OpenRouter, Anthropic,
-            or a custom base URL under Advanced in Settings.
+            You can switch between <strong>Normal</strong> (models loaded from <code>/v1/models</code>,
+            prettified with provider and type badges) and <strong>Uncensored</strong> (fewer refusals for
+            authorized security testing). Every picker option, the chat header pill, and each assistant
+            reply footer displays the full model name, provider, type badge, and copyable raw model ID.
           </p>
-          <p>Practice Lab works without a key. Live model help needs a key.</p>
-        </section>
-
-        <section>
-          <h2>2. Scope and authorization</h2>
-          <p>
-            When you paste a program, HuntDesk extracts the name, bounty, scope hints, submit contact,
-            and link. It fills scope internally from that paste and from public program pages. You
-            confirm once: <strong>Yes, I am authorized to test this</strong>.
-          </p>
-          <p>
-            Active scanning starts only after that confirm, and only against the derived in-scope hosts,
-            a target you own, or Practice Lab. Out-of-scope hosts stay blocked. HuntDesk will not scan
-            the open internet.
-          </p>
-          <p>
-            Kalau belum pilih program, HuntDesk tidak akan bilang “scope kosong” sebagai jawaban utama.
-            Tempel programnya, atau minta daftar program baru.
-          </p>
-        </section>
-
-        <section>
-          <h2>3. Reports</h2>
-          <p>
-            After a scan, findings and a humanized report appear in the chat. Copy the report, or open
-            the submit contact: an email link or the program page. There is no AI disclosure line unless
-            you turn on <strong>Mark as AI-assisted</strong> later.
-          </p>
-          <p>The report uses a hunter’s voice: title, summary, severity, steps, impact, and fix.</p>
-        </section>
-
-        <section>
-          <h2>4. Legal and scope ethics</h2>
+          <h3>Built-in Vikey Uncensored models</h3>
           <ul>
-            <li>Only test systems you are authorized to test.</li>
-            <li>A public bug bounty post is not permission by itself. Confirm the program rules.</li>
-            <li>Stay inside the in-scope list HuntDesk derived. Related domains are notes, not targets.</li>
-            <li>Practice Lab uses a fake target. Its scan never leaves the browser.</li>
-            <li>Do not use HuntDesk to attack systems you do not have permission to test.</li>
+            {VIKEY_UNCENSORED_MODELS.map((m) => (
+              <li key={m.id}>
+                <strong>{m.displayTitle}</strong> — <code>{m.id}</code>
+                {m.recommended ? " (default)" : ""}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Other providers: OpenAI, OpenRouter, Anthropic, or any OpenAI-compatible Custom base URL
+            under Advanced. Without an API key, HuntDesk will clearly ask for one and will not run a fake
+            or mock scan. <strong>Practice Lab</strong> works without a key as a clearly labeled simulated
+            demo.
+          </p>
+        </section>
+
+        <section>
+          <h2>2. Real scope extraction &amp; subdomain confirmation</h2>
+          <p>
+            When you paste a program post or URL, HuntDesk fetches the official program page server-side
+            and uses your selected model to extract the actual <strong>In Scope</strong> hosts,{" "}
+            <strong>Out of Scope</strong> rules, bounty table, and submit contact.
+          </p>
+          <p>
+            Subdomains discovered via Certificate Transparency (<code>crt.sh</code>) are shown in a
+            separate <strong>Candidates (need confirmation)</strong> section. Customer or tenant
+            subdomains are never auto-added to active scanning unless you explicitly toggle them on.
+          </p>
+          <p>
+            Active probing starts only after you confirm{" "}
+            <strong>Yes, I am authorized to test this</strong>. Every server-side tool call is enforced
+            by the scope guard and SSRF blocklist.
+          </p>
+        </section>
+
+        <section>
+          <h2>3. Live tool-calling scan agent</h2>
+          <p>
+            Once authorized, HuntDesk runs a 5-phase live agent loop:{" "}
+            <strong>Scope → Recon → Probing → Analysis → Report</strong>. Each server-side tool call
+            streams live into chat as a collapsible row showing the exact HTTP status, timing, request,
+            and response excerpt:
+          </p>
+          <ul>
+            <li><code>http_fetch</code> — scoped passive GET/HEAD with status, headers, and body excerpt</li>
+            <li><code>dns_resolve</code> — public DNS A, AAAA, CNAME, TXT, MX, NS records</li>
+            <li><code>crtsh_subdomains</code> — candidate subdomain enumeration (never auto-probed)</li>
+            <li><code>crawl_well_known</code> — <code>robots.txt</code>, <code>sitemap.xml</code>, <code>security.txt</code>, OpenID metadata</li>
+            <li><code>tech_fingerprint</code> — server, CDN/WAF, and framework signals</li>
+            <li><code>js_extract_endpoints</code> — same-scope JS bundle route &amp; API extraction</li>
+            <li><code>check_exposed_paths</code> — signature-validated checks for <code>.git/HEAD</code>, <code>.env</code>, Swagger/OpenAPI, GraphQL, backups</li>
+            <li><code>check_security_posture</code> — security headers, cookie flags (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite</code>), and CORS reflection</li>
+            <li><code>check_open_redirect</code> — passive non-following redirect parameter checks</li>
+          </ul>
+          <p>
+            Every scan ends with a <strong>Coverage Summary</strong> (counts of every check run),{" "}
+            <strong>Ranked Leads</strong>, <strong>Suggested Next Manual Tests</strong>, and verified
+            findings only when backed by real request/response evidence.
+          </p>
+        </section>
+
+        <section>
+          <h2>4. Reports &amp; ethics</h2>
+          <ul>
+            <li>Reports are humanized in a hunter’s voice with no AI disclosure line by default (optional toggle only).</li>
+            <li>Only test systems you are authorized to test. Stay strictly inside confirmed scope.</li>
+            <li>Practice Lab uses a simulated target and never sends network requests.</li>
           </ul>
         </section>
 
@@ -89,45 +122,11 @@ export default function DocsPage() {
           <h2>5. Run it locally</h2>
           <p>You need Node.js 20 or newer.</p>
           <pre>{`npm install
-npm run open`}</pre>
-          <p>That starts the app and opens the chat. Same thing step by step:</p>
-          <pre>{`npm install
 npm run dev`}</pre>
           <p>CLI:</p>
           <pre>{`npx huntdesk serve
 npx huntdesk fresh
-npx huntdesk scan --lab
-npx huntdesk scan --url https://hackerone.com/security`}</pre>
-          <p>
-            <code>scan</code> without <code>--i-am-authorized</code> only derives scope. Active probing
-            still needs that flag, and only for an authorized target.
-          </p>
-        </section>
-
-        <section>
-          <h2>6. Plugin packs</h2>
-          <p>
-            A plugin is a small local checker. Example packs live in <code>plugins/</code>. Paste JSON
-            or keep a pack in that folder. A plugin may read the current hunt. It must not scan hosts
-            or send keys anywhere.
-          </p>
-          <pre>{`{
-  "id": "my-check",
-  "name": "Short name",
-  "version": 1,
-  "match": { "urlPattern": "/admin", "bugTypes": ["misconfig"] },
-  "advice": "What to do next, inside scope."
-}`}</pre>
-        </section>
-
-        <section>
-          <h2>7. Optional Treg recon</h2>
-          <p>
-            Treg is optional. In Settings, open <strong>Treg (OSINT recon)</strong> and paste a key if
-            you have one. Leave it blank and HuntDesk still derives scope from public sources. The key
-            stays in this browser and is never written to logs. Related domains that are not under the
-            target stay in notes. They are not added to the active scan.
-          </p>
+npx huntdesk scan --lab`}</pre>
         </section>
 
         <p>

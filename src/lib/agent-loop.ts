@@ -1,10 +1,23 @@
 import { createId } from "./ids";
 import { completeChat, type ChatTurnMessage } from "./llm";
+import { describeModel } from "./providers";
 import { buildSystemPrompt } from "./system-prompt";
 import { executeTool, TOOL_DEFINITIONS, type ToolRuntime } from "./tools";
-import type { HuntSession, ProviderSettings } from "./types";
+import type { HuntSession, ModelMeta, ProviderSettings } from "./types";
 
 const MAX_TOOL_ROUNDS = 6;
+
+function toModelMeta(settings: ProviderSettings): ModelMeta {
+  const desc = describeModel(settings.model, settings.provider);
+  return {
+    id: desc.id,
+    name: desc.name,
+    provider: desc.provider,
+    variant: desc.variant,
+    type: desc.type,
+    typeLabel: desc.typeLabel,
+  };
+}
 
 export async function runLiveTurn(options: {
   settings: ProviderSettings;
@@ -16,6 +29,7 @@ export async function runLiveTurn(options: {
 }): Promise<void> {
   const { settings, userText, patch, setDraft, signal } = options;
   let session = options.session;
+  const modelMeta = toModelMeta(settings);
 
   const history: ChatTurnMessage[] = [
     { role: "system", content: buildSystemPrompt(session.program) },
@@ -36,7 +50,7 @@ export async function runLiveTurn(options: {
       {
         id: createId("step"),
         title: "Asking the model",
-        detail: settings.model || "Selected model",
+        detail: modelMeta.name || settings.model || "Selected model",
         status: "running",
         createdAt: Date.now(),
       },
@@ -99,6 +113,7 @@ export async function runLiveTurn(options: {
           role: "assistant",
           content: text,
           createdAt: Date.now(),
+          model: modelMeta,
         },
       ],
       timeline: current.timeline.map((step, index) =>
@@ -120,6 +135,7 @@ export async function runLiveTurn(options: {
         role: "assistant",
         content: "I stopped after several tool steps. Review the timeline and ask a follow-up if needed.",
         createdAt: Date.now(),
+        model: modelMeta,
       },
     ],
   }));

@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { VIKEY_SIGNUP_URL } from "@/lib/product";
 import { PLATFORM_LABELS } from "@/lib/program";
-import type { ChatMessage, Finding, FreshProgram, HuntSession, TimelineStep } from "@/lib/types";
+import type { ChatMessage, Finding, FreshProgram, HuntSession, ScopeCardData, TimelineStep } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
+import { ModelFooter } from "./ModelBadge";
+import { ScanRunCard } from "./ScanRunCard";
 
 type Props = {
   session: HuntSession;
@@ -20,6 +23,9 @@ type Props = {
   onDeclineAuth: () => void;
   onCopyReport: () => void;
   onOpenSubmit: () => void;
+  onOpenSettings: () => void;
+  onStartPracticeLab: () => void;
+  onToggleCandidate: (messageId: string, host: string) => void;
 };
 
 function FindingCard({ finding }: { finding: Finding }) {
@@ -31,7 +37,108 @@ function FindingCard({ finding }: { finding: Finding }) {
       </div>
       <strong>{finding.title}</strong>
       <p className="hd-help">{finding.layman || finding.summary}</p>
-      {finding.asset ? <p className="hd-help">{finding.asset}</p> : null}
+      {finding.asset ? <p className="hd-help"><code>{finding.asset}</code></p> : null}
+      {finding.poc ? (
+        <details className="hd-details" style={{ marginTop: 8 }}>
+          <summary>Request / response evidence</summary>
+          <pre className="hd-tool-pre" style={{ marginTop: 6 }}>{finding.poc}</pre>
+        </details>
+      ) : null}
+    </article>
+  );
+}
+
+function ScopeCard({
+  card,
+  messageId,
+  onToggleCandidate,
+}: {
+  card: ScopeCardData;
+  messageId: string;
+  onToggleCandidate: (messageId: string, host: string) => void;
+}) {
+  const confirmed = new Set(card.confirmedCandidates ?? []);
+  return (
+    <article className="hd-chat-card hd-scope-card">
+      <div className="hd-scope-card-head">
+        <div className="hd-kicker">Program Scope Extracted</div>
+        {card.fetchedUrl ? (
+          <span className="hd-fetch-pill">
+            {card.fetchedStatus ? `GET ${card.fetchedStatus}` : "Parsed paste"}
+          </span>
+        ) : null}
+      </div>
+      <strong>{card.name}</strong>
+      {card.bounty ? <p className="hd-help">{card.bounty}</p> : null}
+
+      <div className="hd-scope-group">
+        <div className="hd-scope-label">In scope (will be scanned)</div>
+        <div className="hd-scope-pills">
+          {card.inScope.map((item) => (
+            <span key={item} className="hd-scope-pill" data-kind="in">
+              {item}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {card.outOfScope.length > 0 ? (
+        <div className="hd-scope-group">
+          <div className="hd-scope-label">Out of scope (blocked)</div>
+          <div className="hd-scope-pills">
+            {card.outOfScope.map((item) => (
+              <span key={item} className="hd-scope-pill" data-kind="out">
+                {item}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {card.rules && card.rules.length > 0 ? (
+        <div className="hd-scope-group">
+          <div className="hd-scope-label">Rules</div>
+          <ul className="hd-scope-rules">
+            {card.rules.map((rule, i) => (
+              <li key={i}>{rule}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {card.candidateSubdomains.length > 0 ? (
+        <details className="hd-details" style={{ marginTop: 10 }}>
+          <summary>
+            Discovered subdomains ({card.candidateSubdomains.length} candidates — need confirmation, not auto-scanned)
+          </summary>
+          {card.candidateNote ? (
+            <p className="hd-help" style={{ marginTop: 6 }}>{card.candidateNote}</p>
+          ) : null}
+          <div className="hd-candidate-grid">
+            {card.candidateSubdomains.map((host) => {
+              const active = confirmed.has(host);
+              return (
+                <button
+                  key={host}
+                  type="button"
+                  className="hd-candidate-chip"
+                  data-active={active}
+                  onClick={() => onToggleCandidate(messageId, host)}
+                  title={active ? "Click to remove from scan scope" : "Click to include in scan scope"}
+                >
+                  <span>{active ? "✓" : "+"}</span>
+                  <code>{host}</code>
+                </button>
+              );
+            })}
+          </div>
+        </details>
+      ) : null}
+
+      <div className="hd-scope-meta">
+        {card.submit ? <span>Submit: {card.submit}</span> : null}
+        {card.link ? <span>Link: {card.link}</span> : null}
+      </div>
     </article>
   );
 }
@@ -50,6 +157,9 @@ export function ChatPanel({
   onDeclineAuth,
   onCopyReport,
   onOpenSubmit,
+  onOpenSettings,
+  onStartPracticeLab,
+  onToggleCandidate,
 }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -68,8 +178,8 @@ export function ChatPanel({
           <div className="hd-empty hd-chat-empty">
             <h1>Paste a bug bounty post, program link, or say scan fresh</h1>
             <p>
-              HuntDesk reads the program, fills scope for you, asks once if you are authorized, then
-              scans that surface.
+              HuntDesk fetches the program page, extracts real scope with your AI model, asks once if
+              you are authorized, then streams live tool calls right here.
             </p>
             <p className="hd-help">
               <Link href="/docs">Docs</Link>
@@ -91,7 +201,44 @@ export function ChatPanel({
                 >
                   <div className="hd-msg-role">{message.role === "user" ? "You" : "HuntDesk"}</div>
                   <div className="hd-msg-body">
-                    <MarkdownBody text={message.content} />
+                    {message.content ? <MarkdownBody text={message.content} /> : null}
+
+                    {message.card?.type === "scope" ? (
+                      <ScopeCard
+                        card={message.card}
+                        messageId={message.id}
+                        onToggleCandidate={onToggleCandidate}
+                      />
+                    ) : null}
+
+                    {message.card?.type === "scan" ? (
+                      <ScanRunCard scan={message.card.scan} />
+                    ) : null}
+
+                    {message.card?.type === "need_key" ? (
+                      <article className="hd-chat-card hd-need-key-card">
+                        <div className="hd-kicker">API key required</div>
+                        <strong>Connect a model to run the live agent</strong>
+                        <p className="hd-help">{message.card.reason}</p>
+                        <div className="hd-chips" style={{ marginTop: 10 }}>
+                          <button className="hd-btn hd-btn-primary" type="button" onClick={onOpenSettings}>
+                            Add API key in Settings
+                          </button>
+                          <a
+                            className="hd-btn"
+                            href={VIKEY_SIGNUP_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Get a Vikey key
+                          </a>
+                          <button className="hd-btn hd-btn-ghost" type="button" onClick={onStartPracticeLab}>
+                            Try Practice Lab (Demo)
+                          </button>
+                        </div>
+                      </article>
+                    ) : null}
+
                     {message.card?.type === "intake" ? (
                       <article className="hd-chat-card">
                         <div className="hd-kicker">Program read</div>
@@ -104,6 +251,7 @@ export function ChatPanel({
                         {message.card.link ? <p className="hd-help">Link: {message.card.link}</p> : null}
                       </article>
                     ) : null}
+
                     {message.card?.type === "programs" ? (
                       <div className="hd-stack" style={{ marginTop: 10 }}>
                         {message.card.programs.slice(0, 8).map((program) => (
@@ -122,6 +270,7 @@ export function ChatPanel({
                         ))}
                       </div>
                     ) : null}
+
                     {message.card?.type === "auth" && pendingAuth ? (
                       <div className="hd-chips" style={{ marginTop: 10 }}>
                         <button className="hd-btn hd-btn-primary" type="button" onClick={onConfirmAuth}>
@@ -132,7 +281,9 @@ export function ChatPanel({
                         </button>
                       </div>
                     ) : null}
+
                     {finding ? <FindingCard finding={finding} /> : null}
+
                     {message.card?.type === "report" ? (
                       <article className="hd-chat-card">
                         <div className="hd-kicker">Report draft</div>
@@ -148,6 +299,10 @@ export function ChatPanel({
                           ) : null}
                         </div>
                       </article>
+                    ) : null}
+
+                    {message.role === "assistant" ? (
+                      <ModelFooter model={message.model} isPracticeLab={message.isPracticeLab} />
                     ) : null}
                   </div>
                 </article>

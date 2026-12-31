@@ -86,6 +86,7 @@ export type SafeResponse = {
   url: string;
   status: number;
   headers: Record<string, string>;
+  setCookies: string[];
   body: string;
   truncated: boolean;
 };
@@ -99,9 +100,11 @@ export async function safeFetch(
     body?: string;
     maxBytes?: number;
     timeoutMs?: number;
+    followRedirects?: boolean;
   },
 ): Promise<SafeResponse> {
   let current = parseHttpUrl(rawUrl);
+  const follow = init?.followRedirects ?? true;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (init?.allowHosts && !init.allowHosts.some((host) => current.hostname === host || current.hostname.endsWith(`.${host}`))) {
       throw new SafeFetchError("That host is not on the lookup allowlist.");
@@ -115,7 +118,7 @@ export async function safeFetch(
       response = await fetch(current.toString(), {
         method: init?.method ?? "GET",
         headers: {
-          "User-Agent": "HuntDesk/0.2 (authorized program lookup)",
+          "User-Agent": "HuntDesk/0.2 (authorized security assessment)",
           Accept: "*/*",
           ...(init?.headers ?? {}),
         },
@@ -124,12 +127,12 @@ export async function safeFetch(
         signal: controller.signal,
       });
     } catch {
-      throw new SafeFetchError("The lookup timed out or could not connect.", 504);
+      throw new SafeFetchError("The request timed out or could not connect.", 504);
     } finally {
       clearTimeout(timer);
     }
 
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
+    if (follow && [301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
       if (!location) throw new SafeFetchError("Redirect without a location.");
       current = parseHttpUrl(new URL(location, current).toString());
@@ -144,10 +147,17 @@ export async function safeFetch(
     response.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
     });
+    const setCookies =
+      typeof response.headers.getSetCookie === "function"
+        ? response.headers.getSetCookie()
+        : headers["set-cookie"]
+          ? [headers["set-cookie"]]
+          : [];
     return {
       url: current.toString(),
       status: response.status,
       headers,
+      setCookies,
       body,
       truncated,
     };

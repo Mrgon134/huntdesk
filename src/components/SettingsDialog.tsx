@@ -7,11 +7,13 @@ import {
   VIKEY_UNCENSORED_DEFAULT,
   VIKEY_UNCENSORED_MODELS,
   combinedModels,
+  describeModel,
   isUncensoredModel,
   presetFor,
 } from "@/lib/providers";
 import { loadTregKey, saveTregKey } from "@/lib/storage";
 import type { ProviderId, ProviderSettings } from "@/lib/types";
+import { CopyableModelId } from "./ModelBadge";
 import { VikeyLink } from "./VikeyLink";
 
 type Props = {
@@ -27,14 +29,20 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [manualId, setManualId] = useState("");
-  const [showVersions, setShowVersions] = useState(false);
   const [tregKey, setTregKey] = useState(loadTregKey);
   const [tregStatus, setTregStatus] = useState("");
 
   const showAdvanced = draft.customBaseUrl || draft.provider === "custom";
   const preset = useMemo(() => presetFor(draft.provider), [draft.provider]);
-  const pickerModels = combinedModels(draft).filter((id) => !isUncensoredModel(id));
+  const pickerModels = useMemo(
+    () => combinedModels(draft).filter((id) => !isUncensoredModel(id)),
+    [draft],
+  );
   const uncensored = draft.provider === "vikey" && isUncensoredModel(draft.model);
+  const activeDescriptor = useMemo(
+    () => describeModel(draft.model, draft.provider),
+    [draft.model, draft.provider],
+  );
 
   if (!open) return null;
 
@@ -51,7 +59,7 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
       baseUrl: id === "custom" ? current.baseUrl : next.baseUrl,
       customBaseUrl: id === "custom" ? true : current.customBaseUrl,
       models: [],
-      model: "",
+      model: id === "vikey" ? VIKEY_UNCENSORED_DEFAULT : "",
     }));
     setError("");
     setStatus("");
@@ -87,16 +95,17 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
         ? draft.model
         : models.includes(draft.model)
           ? draft.model
-          : models[0] ?? draft.model;
+          : models[0] ?? (draft.provider === "vikey" ? VIKEY_UNCENSORED_DEFAULT : draft.model);
       const next = { ...draft, models, model: nextModel };
       persist(next);
       setStatus(
         models.length
-          ? "Key saved. Pick Normal or Uncensored, then close."
-          : "Key saved. If the list is empty, use Uncensored or Advanced.",
+          ? `Key saved (${models.length} normal models loaded). Pick Normal or Uncensored, then close.`
+          : "Key saved. Pick an Uncensored model below or add a model ID under Advanced.",
       );
     } catch (err) {
-      const next = { ...draft };
+      const fallbackModel = draft.model || (draft.provider === "vikey" ? VIKEY_UNCENSORED_DEFAULT : "");
+      const next = { ...draft, model: fallbackModel };
       persist(next);
       setStatus("Key saved on this device. You can still pick Uncensored.");
       setError(err instanceof Error ? err.message : "Key salah atau saldo habis.");
@@ -114,243 +123,276 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="hd-dialog-head">
-          <h2 id="settings-title">Provider setup</h2>
+          <h2 id="settings-title">Model &amp; Provider Setup</h2>
           <button className="hd-btn hd-btn-ghost" type="button" onClick={onClose}>
             Close
           </button>
         </div>
+
         <div className="hd-dialog-body">
           <p className="hd-help">
-            Pick a provider, paste the key, save. Vikey only needs the key — the base URL
-            is already filled. Keys stay in this browser and are never sent to HuntDesk
-            servers.
+            Paste your API key to run the live scan agent. Keys stay in this browser and are never stored on a server.
           </p>
 
-          <div className="hd-chips">
+          <div className="hd-provider-grid" role="radiogroup" aria-label="Provider">
             {PROVIDER_PRESETS.map((item) => (
               <button
                 key={item.id}
-                className="hd-chip"
                 type="button"
+                className="hd-provider-card"
                 data-active={draft.provider === item.id}
                 onClick={() => pickProvider(item.id)}
               >
-                {item.label}
+                <strong>{item.label}</strong>
+                <span>{item.hint}</span>
               </button>
             ))}
           </div>
 
-          <p className="hd-help">{preset.hint}</p>
           {draft.provider === "vikey" ? <VikeyLink /> : null}
 
-          <label className="hd-label">
-            API key / Kunci API
+          <div className="hd-field">
+            <label className="hd-label" htmlFor="api-key">
+              {preset.label} API key
+            </label>
             <input
+              id="api-key"
               className="hd-input"
               type="password"
               autoComplete="off"
-              spellCheck={false}
+              placeholder={draft.provider === "vikey" ? "vk-..." : "Paste your API key"}
               value={draft.apiKey}
-              placeholder="Paste key"
               onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
             />
-          </label>
+          </div>
+
+          <div className="hd-dialog-actions">
+            <button
+              className="hd-btn hd-btn-primary"
+              type="button"
+              disabled={busy || !draft.apiKey.trim()}
+              onClick={saveAndLoad}
+            >
+              {busy ? "Loading models…" : "Save key & load models"}
+            </button>
+          </div>
+
+          {status ? <p className="hd-status-ok">{status}</p> : null}
+          {error ? <p className="hd-status-err">{error}</p> : null}
+
+          {draft.model ? (
+            <div className="hd-active-model-card">
+              <div className="hd-active-model-top">
+                <span className="hd-kicker">Active model</span>
+                <span className="hd-type-badge" data-type={activeDescriptor.type}>
+                  {activeDescriptor.typeLabel}
+                </span>
+              </div>
+              <div className="hd-active-model-name">
+                <strong>{activeDescriptor.name}</strong>
+                {activeDescriptor.variant ? (
+                  <span className="hd-model-variant">{activeDescriptor.variant}</span>
+                ) : null}
+              </div>
+              <div className="hd-active-model-meta">
+                <span>Provider: {activeDescriptor.provider}</span>
+                <CopyableModelId id={activeDescriptor.id} />
+              </div>
+            </div>
+          ) : null}
 
           {draft.provider === "vikey" ? (
-            <div className="hd-stack">
-              <div className="hd-kicker">Gaya jawaban · Reply style</div>
-              <div className="hd-segment" role="radiogroup" aria-label="Reply style">
+            <div className="hd-field">
+              <span className="hd-label">Model mode</span>
+              <div className="hd-mode-grid">
                 <button
-                  className="hd-segment-btn"
                   type="button"
-                  role="radio"
-                  aria-checked={!uncensored}
+                  className="hd-mode-card"
                   data-active={!uncensored}
                   onClick={pickNormal}
                 >
-                  Normal
+                  <div className="hd-mode-card-head">
+                    <strong>Normal</strong>
+                    <span className="hd-type-badge" data-type="normal">
+                      Normal
+                    </span>
+                  </div>
+                  <span>Standard models from Vikey /v1/models</span>
                 </button>
                 <button
-                  className="hd-segment-btn"
                   type="button"
-                  role="radio"
-                  aria-checked={uncensored}
+                  className="hd-mode-card"
                   data-active={uncensored}
-                  onClick={() => pickUncensored()}
+                  onClick={() => pickUncensored(isUncensoredModel(draft.model) ? draft.model : VIKEY_UNCENSORED_DEFAULT)}
                 >
-                  Uncensored
+                  <div className="hd-mode-card-head">
+                    <strong>Uncensored</strong>
+                    <span className="hd-type-badge" data-type="uncensored">
+                      Uncensored
+                    </span>
+                  </div>
+                  <span>Fewer refusals for authorized security testing</span>
                 </button>
               </div>
-              <p className="hd-help">
-                {uncensored
-                  ? "Uncensored (jarang nolak / fewer refusals). HuntDesk sets the model for you."
-                  : "Normal is the default. Uncensored (jarang nolak / fewer refusals) is optional."}
-              </p>
+
               {uncensored ? (
-                <div className="hd-stack">
-                  <button className="hd-btn hd-btn-ghost" type="button" onClick={() => setShowVersions((value) => !value)}>
-                    {showVersions ? "Hide versions" : "Choose version"}
-                  </button>
-                  {showVersions
-                    ? VIKEY_UNCENSORED_MODELS.map((item) => (
-                        <button
-                          key={item.id}
-                          className="hd-chip"
-                          type="button"
-                          data-active={draft.model === item.id}
-                          onClick={() => pickUncensored(item.id)}
-                        >
-                          {item.label}
-                        </button>
-                      ))
-                    : null}
+                <div className="hd-model-option-list" role="radiogroup" aria-label="Vikey uncensored models">
+                  {VIKEY_UNCENSORED_MODELS.map((item) => {
+                    const selected = draft.model === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        role="radio"
+                        aria-checked={selected}
+                        tabIndex={0}
+                        className="hd-model-option"
+                        data-active={selected}
+                        onClick={() => pickUncensored(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            pickUncensored(item.id);
+                          }
+                        }}
+                      >
+                        <div className="hd-model-option-top">
+                          <div>
+                            <strong>{item.name}</strong>
+                            {item.variant ? (
+                              <span className="hd-model-variant"> · {item.variant}</span>
+                            ) : null}
+                          </div>
+                          <div className="hd-model-badges">
+                            <span className="hd-provider-pill">{item.provider}</span>
+                            <span className="hd-type-badge" data-type="uncensored">
+                              {item.typeLabel}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="hd-model-option-bottom">
+                          <CopyableModelId id={item.id} />
+                          {item.recommended ? <span className="hd-rec-tag">Default</span> : null}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : pickerModels.length > 0 ? (
-                <label className="hd-label">
-                  Model
+                <div className="hd-field" style={{ marginTop: 10 }}>
+                  <label className="hd-label" htmlFor="vikey-normal-model">
+                    Normal model ({pickerModels.length} available)
+                  </label>
                   <select
+                    id="vikey-normal-model"
                     className="hd-select"
-                    value={pickerModels.includes(draft.model) ? draft.model : pickerModels[0]}
+                    value={draft.model}
                     onChange={(event) => persist({ ...draft, model: event.target.value })}
                   >
-                    {pickerModels.map((model) => (
-                      <option key={model} value={model}>
-                        {model}
-                      </option>
-                    ))}
+                    {pickerModels.map((id) => {
+                      const desc = describeModel(id, draft.provider);
+                      return (
+                        <option key={id} value={id}>
+                          {desc.displayTitle} ({desc.provider}) — {id}
+                        </option>
+                      );
+                    })}
                   </select>
-                </label>
-              ) : null}
+                </div>
+              ) : (
+                <p className="hd-help" style={{ marginTop: 8 }}>
+                  Click <strong>Save key &amp; load models</strong> to fetch Normal models from <code>/v1/models</code>, or switch to <strong>Uncensored</strong> above.
+                </p>
+              )}
             </div>
-          ) : pickerModels.length > 0 || draft.models.length > 0 ? (
-            <label className="hd-label">
-              Model
+          ) : pickerModels.length > 0 ? (
+            <div className="hd-field">
+              <label className="hd-label" htmlFor="provider-model">
+                Model ({pickerModels.length} available)
+              </label>
               <select
+                id="provider-model"
                 className="hd-select"
                 value={draft.model}
                 onChange={(event) => persist({ ...draft, model: event.target.value })}
               >
-                {combinedModels(draft).map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
+                {pickerModels.map((id) => {
+                  const desc = describeModel(id, draft.provider);
+                  return (
+                    <option key={id} value={id}>
+                      {desc.displayTitle} ({desc.provider}) — {id}
+                    </option>
+                  );
+                })}
               </select>
-            </label>
+            </div>
           ) : null}
 
-          <label className="hd-label" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={showAdvanced}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  customBaseUrl: event.target.checked,
-                })
-              }
-            />
-            Advanced: custom base URL and model id
-          </label>
-
-          {showAdvanced ? (
-            <>
-              <label className="hd-label">
-                Base URL
+          <details className="hd-details" open={showAdvanced}>
+            <summary>Advanced (custom base URL or manual model ID)</summary>
+            <div className="hd-stack" style={{ marginTop: 10 }}>
+              <div className="hd-field">
+                <label className="hd-label" htmlFor="base-url">
+                  Base URL
+                </label>
                 <input
+                  id="base-url"
                   className="hd-input"
                   value={draft.baseUrl}
                   placeholder="https://api.vikey.ai/v1"
-                  onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
+                  onChange={(event) =>
+                    setDraft({ ...draft, baseUrl: event.target.value, customBaseUrl: true })
+                  }
                 />
-              </label>
-              <label className="hd-label">
-                Add model by ID
+              </div>
+
+              <div className="hd-field">
+                <label className="hd-label" htmlFor="manual-model">
+                  Add a model ID manually
+                </label>
+                <div className="hd-inline-row">
+                  <input
+                    id="manual-model"
+                    className="hd-input"
+                    value={manualId}
+                    placeholder="provider/model-id"
+                    onChange={(event) => setManualId(event.target.value)}
+                  />
+                  <button className="hd-btn" type="button" onClick={addManualModel}>
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details className="hd-details">
+            <summary>Treg (optional OSINT recon)</summary>
+            <div className="hd-stack" style={{ marginTop: 10 }}>
+              <p className="hd-help">
+                Optional. Leave blank and HuntDesk still runs public passive sources.
+              </p>
+              <div className="hd-inline-row">
                 <input
                   className="hd-input"
-                  value={manualId}
-                  placeholder="provider/model-id"
-                  onChange={(event) => setManualId(event.target.value)}
+                  type="password"
+                  placeholder="Treg API key"
+                  value={tregKey}
+                  onChange={(event) => setTregKey(event.target.value)}
                 />
-              </label>
-              <button className="hd-btn" type="button" onClick={addManualModel}>
-                Add model
-              </button>
-            </>
-          ) : (
-            <p className="hd-help">
-              Base URL: <span style={{ fontFamily: "var(--font-jetbrains), monospace" }}>{draft.baseUrl || "—"}</span>
-            </p>
-          )}
-
-          <div className="hd-stack">
-            <div className="hd-kicker">Treg (OSINT recon) · optional</div>
-            <p className="hd-help">
-              Optional. Paste a Treg key if you want extra passive recon during Fresh bug. HuntDesk
-              still works without it, using security.txt, DNS, and public host search. The key stays
-              in this browser and is never logged. Get a key at{" "}
-              <a href="https://treg.to" target="_blank" rel="noopener">
-                treg.to
-              </a>
-              .
-            </p>
-            <label className="hd-label">
-              Treg API key / Kunci Treg
-              <input
-                className="hd-input"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={tregKey}
-                placeholder="Optional — leave blank to skip"
-                onChange={(event) => setTregKey(event.target.value)}
-              />
-            </label>
-            <div className="hd-chips">
-              <button
-                className="hd-btn"
-                type="button"
-                onClick={() => {
-                  saveTregKey(tregKey);
-                  setTregStatus(tregKey.trim() ? "Treg key saved on this device." : "Treg stays off.");
-                }}
-              >
-                Save Treg key
-              </button>
-              <button
-                className="hd-btn"
-                type="button"
-                onClick={() => {
-                  setTregKey("");
-                  saveTregKey("");
-                  setTregStatus("Treg key removed from this device.");
-                }}
-              >
-                Remove Treg key
-              </button>
+                <button
+                  className="hd-btn"
+                  type="button"
+                  onClick={() => {
+                    saveTregKey(tregKey.trim());
+                    setTregStatus(tregKey.trim() ? "Treg key saved on this device." : "Treg key cleared.");
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+              {tregStatus ? <p className="hd-status-ok">{tregStatus}</p> : null}
             </div>
-            {tregStatus ? <p className="hd-help">{tregStatus}</p> : null}
-          </div>
-
-          {error ? <p className="hd-error">{error}</p> : null}
-          {status ? <p className="hd-help">{status}</p> : null}
-
-          <div className="hd-chips">
-            <button className="hd-btn hd-btn-primary" type="button" onClick={saveAndLoad} disabled={busy}>
-              {busy ? "Loading models…" : "Save key and load models"}
-            </button>
-            <button
-              className="hd-btn"
-              type="button"
-              onClick={() => {
-                const cleared = { ...draft, apiKey: "", models: [], manualModels: [], model: "" };
-                persist(cleared);
-                setStatus("Key removed from this device.");
-              }}
-            >
-              Remove key
-            </button>
-          </div>
+          </details>
         </div>
       </div>
     </div>

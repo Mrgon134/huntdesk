@@ -7,6 +7,15 @@ export type ProviderId =
   | "anthropic"
   | "custom";
 
+export type ModelMeta = {
+  id: string;
+  name: string;
+  provider: string;
+  variant?: string;
+  type: "uncensored" | "normal";
+  typeLabel: "Uncensored" | "Normal";
+};
+
 export type ProviderSettings = {
   provider: ProviderId;
   apiKey: string;
@@ -76,6 +85,82 @@ export type ProgramRecord = {
   fallback?: string;
 };
 
+export type ScanPhase = "scope" | "recon" | "probing" | "analysis" | "report";
+
+export type ScanToolCallLog = {
+  id: string;
+  tool: string;
+  label: string;
+  status: "running" | "done" | "warn" | "blocked" | "error";
+  httpStatus?: number;
+  summary?: string;
+  durationMs?: number;
+  request?: string;
+  responseExcerpt?: string;
+  detail?: string;
+};
+
+export type CoverageCheck = {
+  name: string;
+  count: number;
+  status: "done" | "skipped" | "warn";
+  note?: string;
+};
+
+export type CoverageSummary = {
+  hostsCovered: string[];
+  httpRequests: number;
+  subdomainsFound: number;
+  dnsRecords: number;
+  jsBundlesScanned: number;
+  endpointsExtracted: number;
+  exposedPathsChecked: number;
+  headerChecks: number;
+  corsChecks: number;
+  redirectChecks: number;
+  blockedOutOfScope: number;
+  durationMs: number;
+  checks: CoverageCheck[];
+};
+
+export type RankedLead = {
+  title: string;
+  priority: "high" | "medium" | "low";
+  target: string;
+  reason: string;
+  nextStep: string;
+};
+
+export type ScanRunData = {
+  runId: string;
+  programName: string;
+  phase: ScanPhase;
+  completedPhases: ScanPhase[];
+  status: "running" | "done" | "stopped" | "error";
+  reasoning: string[];
+  toolCalls: ScanToolCallLog[];
+  coverage?: CoverageSummary;
+  rankedLeads?: RankedLead[];
+  nextManualTests?: string[];
+  summaryMarkdown?: string;
+  error?: string;
+};
+
+export type ScopeCardData = {
+  name: string;
+  fetchedUrl?: string;
+  fetchedStatus?: number;
+  bounty?: string;
+  inScope: string[];
+  outOfScope: string[];
+  rules?: string[];
+  candidateSubdomains: string[];
+  confirmedCandidates?: string[];
+  candidateNote?: string;
+  submit?: string;
+  link?: string;
+};
+
 export type ChatRole = "user" | "assistant";
 
 export type ChatCard =
@@ -87,6 +172,9 @@ export type ChatCard =
       submit?: string;
       link?: string;
     }
+  | ({ type: "scope" } & ScopeCardData)
+  | { type: "scan"; scan: ScanRunData }
+  | { type: "need_key"; reason: string }
   | { type: "programs"; programs: FreshProgram[] }
   | { type: "auth"; programName: string }
   | { type: "finding"; findingId: string }
@@ -98,6 +186,8 @@ export type ChatMessage = {
   content: string;
   createdAt: number;
   card?: ChatCard;
+  model?: ModelMeta;
+  isPracticeLab?: boolean;
 };
 
 export type TimelineStatus = "running" | "done" | "blocked" | "info";
