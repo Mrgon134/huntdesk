@@ -111,10 +111,17 @@ a {
 }
 
 .hd-app {
+  position: relative;
   height: 100dvh;
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.hd-doc-page {
+  height: auto;
+  min-height: 100dvh;
+  overflow: auto;
 }
 
 .hd-glass {
@@ -225,6 +232,182 @@ html.dark .hd-mark {
   display: flex;
 }
 
+.hd-chat-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.hd-chat-column {
+  flex: 0 1 820px;
+  width: min(820px, 100%);
+  margin: 0 auto;
+}
+
+.hd-drawer {
+  width: min(360px, 38vw);
+}
+
+.hd-chat-card {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--hd-radius-md);
+  padding: 12px;
+}
+
+.hd-chat-card strong {
+  display: block;
+  margin: 4px 0;
+}
+
+.hd-chat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.hd-chat-empty h1 {
+  margin: 0;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.hd-site-links {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hd-site-links a {
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.hd-site-links a[data-active="true"],
+.hd-site-links a:hover {
+  color: var(--text);
+}
+
+.hd-menu {
+  position: absolute;
+  top: 74px;
+  right: 16px;
+  z-index: 20;
+  width: min(280px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 16px;
+}
+
+.hd-menu a,
+.hd-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.hd-menu a:hover,
+.hd-menu button:hover {
+  background: var(--surface-2);
+}
+
+.hd-menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hd-doc {
+  width: min(760px, calc(100% - 32px));
+  margin: 18px auto 40px;
+  padding: 8px 4px 40px;
+}
+
+.hd-doc h1 {
+  margin: 6px 0 12px;
+  font-size: 32px;
+  letter-spacing: -0.03em;
+}
+
+.hd-doc h2 {
+  margin: 28px 0 8px;
+  font-size: 20px;
+}
+
+.hd-doc p,
+.hd-doc li {
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.hd-doc-lead {
+  font-size: 16px;
+}
+
+.hd-doc pre {
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.hd-how {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 18px 0 24px;
+}
+
+.hd-how-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+}
+
+.hd-how-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.hd-how-step {
+  padding: 14px 16px;
+  border-radius: 16px;
+}
+
+.hd-how-step strong {
+  display: block;
+  margin: 4px 0;
+}
+
+.hd-how-step p {
+  margin: 0;
+}
+
 .hd-stage-card {
   flex: 1;
   min-height: 0;
@@ -232,6 +415,12 @@ html.dark .hd-mark {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.hd-chat-column.hd-stage-card {
+  flex: 0 1 820px;
+  width: min(820px, 100%);
+  margin: 0 auto;
 }
 
 .hd-shell {
@@ -862,9 +1051,40 @@ html.dark .hd-overlay {
 }
 
 .hd-fresh {
-  height: 40px;
-  padding: 0 16px;
+  height: 44px;
+  padding: 0 18px;
   font-weight: 700;
+  font-size: 15px;
+}
+
+.hd-mode-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.hd-mode-toggle button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hd-mode-toggle button[data-active="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.hd-advanced-banner {
+  border: 1px solid var(--border);
+  background: var(--warn-soft);
+  color: var(--text);
 }
 
 .hd-stop {
@@ -949,6 +1169,24 @@ html.dark .hd-overlay {
 }
 
 @media (max-width: 980px) {
+  .hd-site-links {
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .hd-site-links a {
+    white-space: nowrap;
+  }
+
+  .hd-chat-layout {
+    flex-direction: column;
+  }
+
+  .hd-drawer {
+    width: 100%;
+    max-height: 40vh;
+  }
+
   .hd-topbar {
     height: auto;
     min-height: 58px;

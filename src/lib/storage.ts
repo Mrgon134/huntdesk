@@ -5,6 +5,8 @@ import type { HuntSession, ProviderSettings, ThemePreference } from "./types";
 
 const SETTINGS_KEY = `${PRODUCT_STORAGE_PREFIX}.settings.v1`;
 const HUNT_KEY = `${PRODUCT_STORAGE_PREFIX}.hunt.v2`;
+const HUNT_V1_KEY = `${PRODUCT_STORAGE_PREFIX}.hunt.v1`;
+const GUIDED_MIGRATION_KEY = `${PRODUCT_STORAGE_PREFIX}.guided-default.v1`;
 const THEME_KEY = `${PRODUCT_STORAGE_PREFIX}.theme.v1`;
 const PLATFORM_TOKENS_KEY = `${PRODUCT_STORAGE_PREFIX}.platform-tokens.v1`;
 const TREG_KEY = `${PRODUCT_STORAGE_PREFIX}.treg.v1`;
@@ -49,18 +51,37 @@ export function saveSettings(settings: ProviderSettings): void {
   );
 }
 
+function looksLikeStaleV1(parsed: Partial<HuntSession>, loadedFromV1: boolean): boolean {
+  if (loadedFromV1) return true;
+  if (parsed.advanced === true && !parsed.step) return true;
+  if (!parsed.step && !parsed.record && !Array.isArray(parsed.findings)) return true;
+  return false;
+}
+
 export function loadHuntSession(): HuntSession {
   if (!canUseStorage()) return emptyHuntSession();
   try {
-    const raw = window.localStorage.getItem(HUNT_KEY) ?? window.localStorage.getItem(`${PRODUCT_STORAGE_PREFIX}.hunt.v1`);
-    if (!raw) return emptyHuntSession();
+    const v2 = window.localStorage.getItem(HUNT_KEY);
+    const v1 = window.localStorage.getItem(HUNT_V1_KEY);
+    const raw = v2 ?? v1;
+    if (!raw) {
+      window.localStorage.setItem(GUIDED_MIGRATION_KEY, "1");
+      return emptyHuntSession();
+    }
     const parsed = JSON.parse(raw) as Partial<HuntSession>;
     if (!parsed || typeof parsed !== "object" || !parsed.program) {
       return emptyHuntSession();
     }
-    return {
+    const staleV1 = looksLikeStaleV1(parsed, !v2 && Boolean(v1));
+    const migrated = window.localStorage.getItem(GUIDED_MIGRATION_KEY) === "1";
+    const noProgram = !parsed.program.name && !parsed.program.inScope;
+    const session: HuntSession = {
       ...emptyHuntSession(),
       ...parsed,
+      // Guided is the default landing. Advanced stays on only after the user
+      // turns it on during this visit; a saved advanced:true must not win.
+      advanced: false,
+      step: noProgram || staleV1 || !migrated ? "program" : parsed.step ?? "program",
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
       evidence: Array.isArray(parsed.evidence) ? parsed.evidence : [],
@@ -78,6 +99,9 @@ export function loadHuntSession(): HuntSession {
         aiAssisted: Boolean(parsed.reportPrefs?.aiAssisted),
       },
     };
+    window.localStorage.setItem(GUIDED_MIGRATION_KEY, "1");
+    window.localStorage.setItem(HUNT_KEY, JSON.stringify({ ...session, advanced: false }));
+    return session;
   } catch {
     return emptyHuntSession();
   }
@@ -85,7 +109,7 @@ export function loadHuntSession(): HuntSession {
 
 export function saveHuntSession(session: HuntSession): void {
   if (!canUseStorage()) return;
-  window.localStorage.setItem(HUNT_KEY, JSON.stringify(session));
+  window.localStorage.setItem(HUNT_KEY, JSON.stringify({ ...session, advanced: false }));
 }
 
 export function loadTheme(): ThemePreference {

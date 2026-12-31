@@ -149,7 +149,7 @@ export function ProgramStep({
               <input
                 className="hd-input"
                 value={command}
-                placeholder="scan fresh bug / cari fresh bug"
+                placeholder="scan fresh bug, scan fresh bro, cari bug"
                 onChange={(event) => onCommand(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {

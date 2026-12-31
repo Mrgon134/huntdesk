@@ -7,6 +7,7 @@ import {
   XSS_RESPONSE,
 } from "./practice-lab";
 import { sessionReportMarkdown } from "./report";
+import { isFreshDiscoverCommand } from "./commands";
 import { mentionedOutOfScope } from "./scope";
 import type { ChatMessage, HuntSession, TimelineStep } from "./types";
 
@@ -220,9 +221,10 @@ export async function runDemoTurn(userText: string, sink: DemoSink, signal?: Abo
 
   const lower = userText.toLowerCase();
 
-  if (!session.program.inScope.trim()) {
-    const reply =
-      "Add in-scope hosts on the left, or start Practice Lab. I only work on targets you list.";
+  if (isFreshDiscoverCommand(userText) || !session.program.inScope.trim()) {
+    const reply = isFreshDiscoverCommand(userText)
+      ? "Listing fresh public programs now. Pick one program first. I will not scan until you confirm authorization for that program."
+      : "Paste a bug bounty post, program link, or say scan fresh. I will fill scope from that paste. I will not scan until you confirm authorization.";
     sink.setSession((current) => addAssistant(current, reply));
     return;
   }

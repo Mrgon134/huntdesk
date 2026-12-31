@@ -78,11 +78,26 @@ export type ProgramRecord = {
 
 export type ChatRole = "user" | "assistant";
 
+export type ChatCard =
+  | {
+      type: "intake";
+      name: string;
+      bounty?: string;
+      scope: string[];
+      submit?: string;
+      link?: string;
+    }
+  | { type: "programs"; programs: FreshProgram[] }
+  | { type: "auth"; programName: string }
+  | { type: "finding"; findingId: string }
+  | { type: "report"; markdown: string; submitHref?: string; submitLabel?: string };
+
 export type ChatMessage = {
   id: string;
   role: ChatRole;
   content: string;
   createdAt: number;
+  card?: ChatCard;
 };
 
 export type TimelineStatus = "running" | "done" | "blocked" | "info";

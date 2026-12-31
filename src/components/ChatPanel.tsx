@@ -1,108 +1,161 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
-import type { ChatMessage, TimelineStep } from "@/lib/types";
+import { PLATFORM_LABELS } from "@/lib/program";
+import type { ChatMessage, Finding, FreshProgram, HuntSession, TimelineStep } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
-import { VikeyLink } from "./VikeyLink";
 
 type Props = {
-  messages: ChatMessage[];
+  session: HuntSession;
   draft: string;
-  timeline: TimelineStep[];
   busy: boolean;
-  hasKey: boolean;
-  practiceLab: boolean;
   composer: string;
+  pendingAuth: boolean;
+  progressLabel: string;
   onComposer: (value: string) => void;
   onSend: () => void;
-  onStartLab: () => void;
-  onOpenSettings: () => void;
-  onSuggestion: (value: string) => void;
+  onPickProgram: (program: FreshProgram) => void;
+  onConfirmAuth: () => void;
+  onDeclineAuth: () => void;
+  onCopyReport: () => void;
+  onOpenSubmit: () => void;
 };
 
-const LAB_SUGGESTIONS = [
-  "Reproduce the XSS",
-  "Explain the IDOR",
-  "Draft the report",
-  "Test status.northwind.lab",
-];
+function FindingCard({ finding }: { finding: Finding }) {
+  return (
+    <article className="hd-chat-card">
+      <div className="hd-kicker">
+        {finding.severity}
+        {finding.cvssScore != null ? ` · CVSS ${finding.cvssScore}` : ""}
+      </div>
+      <strong>{finding.title}</strong>
+      <p className="hd-help">{finding.layman || finding.summary}</p>
+      {finding.asset ? <p className="hd-help">{finding.asset}</p> : null}
+    </article>
+  );
+}
 
 export function ChatPanel({
-  messages,
+  session,
   draft,
-  timeline,
   busy,
-  hasKey,
-  practiceLab,
   composer,
+  pendingAuth,
+  progressLabel,
   onComposer,
   onSend,
-  onStartLab,
-  onOpenSettings,
-  onSuggestion,
+  onPickProgram,
+  onConfirmAuth,
+  onDeclineAuth,
+  onCopyReport,
+  onOpenSubmit,
 }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, draft, timeline]);
+  }, [session.messages, draft, session.timeline, progressLabel]);
 
-  const empty = messages.length === 0 && !draft;
+  const empty = session.messages.length === 0 && !draft;
   const stopCommand = ["stop", "panic", "berhenti"].includes(composer.trim().toLowerCase());
+  const chips = session.timeline.slice(-6);
 
   return (
-    <section className="hd-panel" data-panel="chat">
-      <header className="hd-panel-head">
-        <span className="hd-kicker">Agent</span>
-        <span className="hd-badge">{hasKey ? "Live model" : "Demo mode"}</span>
-      </header>
-
-      {!hasKey ? (
-        <div className="hd-banner">
-          <span>No API key yet. Practice Lab still runs with mocked replies.</span>
-          <span className="hd-chips">
-            <button className="hd-btn" type="button" onClick={onOpenSettings}>
-              Add Vikey key
-            </button>
-            <VikeyLink />
-          </span>
-        </div>
-      ) : null}
-
+    <section className="hd-panel hd-chat-panel" data-panel="chat">
       <div className="hd-panel-body">
         {empty ? (
-          <div className="hd-empty">
-            <h2>Ask the agent to hunt inside scope</h2>
+          <div className="hd-empty hd-chat-empty">
+            <h1>Paste a bug bounty post, program link, or say scan fresh</h1>
             <p>
-              Start Practice Lab for a guided XSS and IDOR walkthrough, or paste a real
-              program on the left and describe what you want to test.
+              HuntDesk reads the program, fills scope for you, asks once if you are authorized, then
+              scans that surface.
             </p>
-            <div className="hd-chips">
-              <button className="hd-btn hd-btn-primary" type="button" onClick={onStartLab}>
-                Start Practice Lab
-              </button>
-              <button className="hd-btn" type="button" onClick={onOpenSettings}>
-                Provider setup
-              </button>
-              {!hasKey ? <VikeyLink /> : null}
-            </div>
+            <p className="hd-help">
+              <Link href="/docs">Docs</Link>
+              {" · "}
+              <Link href="/how-it-works">How it works</Link>
+            </p>
           </div>
         ) : (
           <div className="hd-msg-list">
-            {messages.map((message) => (
-              <article
-                key={message.id}
-                className={`hd-msg ${message.role === "user" ? "hd-msg-user" : ""}`}
-              >
-                <div className="hd-msg-role">{message.role === "user" ? "You" : "Agent"}</div>
-                <div className="hd-msg-body">
-                  <MarkdownBody text={message.content} />
-                </div>
-              </article>
-            ))}
+            {session.messages.map((message: ChatMessage) => {
+              const findingCard = message.card?.type === "finding" ? message.card : null;
+              const finding = findingCard
+                ? session.findings.find((item) => item.id === findingCard.findingId)
+                : undefined;
+              return (
+                <article
+                  key={message.id}
+                  className={`hd-msg ${message.role === "user" ? "hd-msg-user" : ""}`}
+                >
+                  <div className="hd-msg-role">{message.role === "user" ? "You" : "HuntDesk"}</div>
+                  <div className="hd-msg-body">
+                    <MarkdownBody text={message.content} />
+                    {message.card?.type === "intake" ? (
+                      <article className="hd-chat-card">
+                        <div className="hd-kicker">Program read</div>
+                        <strong>{message.card.name}</strong>
+                        {message.card.bounty ? <p className="hd-help">{message.card.bounty}</p> : null}
+                        {message.card.scope.length ? (
+                          <p className="hd-help">Scope hints: {message.card.scope.join(", ")}</p>
+                        ) : null}
+                        {message.card.submit ? <p className="hd-help">Submit: {message.card.submit}</p> : null}
+                        {message.card.link ? <p className="hd-help">Link: {message.card.link}</p> : null}
+                      </article>
+                    ) : null}
+                    {message.card?.type === "programs" ? (
+                      <div className="hd-stack" style={{ marginTop: 10 }}>
+                        {message.card.programs.slice(0, 8).map((program) => (
+                          <button
+                            key={program.id}
+                            className="hd-finding"
+                            type="button"
+                            onClick={() => onPickProgram(program)}
+                          >
+                            <span className="hd-kicker">
+                              {PLATFORM_LABELS[program.platform]} · score {program.score}
+                            </span>
+                            <strong>{program.name}</strong>
+                            <span className="hd-help">{program.url}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {message.card?.type === "auth" && pendingAuth ? (
+                      <div className="hd-chips" style={{ marginTop: 10 }}>
+                        <button className="hd-btn hd-btn-primary" type="button" onClick={onConfirmAuth}>
+                          Yes, I am authorized to test {message.card.programName}
+                        </button>
+                        <button className="hd-btn" type="button" onClick={onDeclineAuth}>
+                          No
+                        </button>
+                      </div>
+                    ) : null}
+                    {finding ? <FindingCard finding={finding} /> : null}
+                    {message.card?.type === "report" ? (
+                      <article className="hd-chat-card">
+                        <div className="hd-kicker">Report draft</div>
+                        <MarkdownBody text={message.card.markdown} />
+                        <div className="hd-chips" style={{ marginTop: 10 }}>
+                          <button className="hd-btn hd-btn-primary" type="button" onClick={onCopyReport}>
+                            Copy report
+                          </button>
+                          {message.card.submitHref ? (
+                            <button className="hd-btn" type="button" onClick={onOpenSubmit}>
+                              {message.card.submitLabel || "Open submit"}
+                            </button>
+                          ) : null}
+                        </div>
+                      </article>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })}
             {draft ? (
               <article className="hd-msg">
-                <div className="hd-msg-role">Agent</div>
+                <div className="hd-msg-role">HuntDesk</div>
                 <div className="hd-msg-body">
                   <MarkdownBody text={draft} />
                 </div>
@@ -113,20 +166,13 @@ export function ChatPanel({
         )}
       </div>
 
-      {timeline.length > 0 ? (
-        <div className="hd-timeline" aria-label="Step timeline">
-          {timeline.map((step) => (
-            <div className="hd-step" key={step.id}>
-              <span className={`hd-dot hd-dot-${step.status === "info" ? "running" : step.status}`} />
-              <div>
-                <div className="hd-step-title">
-                  <MarkdownBody text={step.title} />
-                </div>
-                <div className="hd-step-detail">
-                  <MarkdownBody text={step.detail} />
-                </div>
-              </div>
-            </div>
+      {chips.length > 0 || progressLabel ? (
+        <div className="hd-chat-chips" aria-label="Progress">
+          {progressLabel ? <span className="hd-chip" data-active="true">{progressLabel}</span> : null}
+          {chips.map((step: TimelineStep) => (
+            <span className="hd-chip" key={step.id}>
+              {step.title}
+            </span>
           ))}
         </div>
       ) : null}
@@ -138,26 +184,15 @@ export function ChatPanel({
           onSend();
         }}
       >
-        {practiceLab ? (
-          <div className="hd-chips">
-            {LAB_SUGGESTIONS.map((item) => (
-              <button
-                key={item}
-                className="hd-chip"
-                type="button"
-                onClick={() => onSuggestion(item)}
-                disabled={busy}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        ) : null}
         <div className="hd-composer-row">
           <textarea
             className="hd-textarea"
             value={composer}
-            placeholder={busy ? "Type stop to halt" : "Ask about an in-scope host, or start Practice Lab"}
+            placeholder={
+              busy
+                ? "Type stop to halt"
+                : "Paste a bug bounty post, program link, or say scan fresh"
+            }
             onChange={(event) => onComposer(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {

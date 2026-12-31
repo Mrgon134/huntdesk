@@ -1,69 +1,57 @@
 "use client";
 
-import { Command, Moon, Settings, Sun } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Menu, Moon, Sun } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { runLiveTurn } from "@/lib/agent-loop";
+import { isFreshDiscoverCommand } from "@/lib/commands";
 import { runDemoTurn } from "@/lib/demo-agent";
-import { briefFromWriteup } from "@/lib/brief";
-import { parseOpenApi, suggestedActions } from "@/lib/extras";
 import { createId } from "@/lib/ids";
-import { parsePluginPack, runPlugins } from "@/lib/plugins";
+import { isAffirmative, isNegative, looksLikeProgramPaste, parseProgramPaste } from "@/lib/intake";
 import { PRODUCT_NAME } from "@/lib/product";
-import { diffScope } from "@/lib/program";
-import { downloadAirgapPack, downloadProofPackage } from "@/lib/proof";
 import { emptyHuntSession, practiceLabSession } from "@/lib/practice-lab";
 import { hasUsableKey } from "@/lib/providers";
 import { humanizeFinding, sessionReportMarkdown } from "@/lib/report";
-import { replayInSandbox } from "@/lib/sandbox";
 import { runScopedScan, type ScanProgress } from "@/lib/scanner";
-import { formatScopeNotice, loadWatchedPrograms, noticeFromScopes, watchProgram, watchesDue } from "@/lib/watch";
 import {
   loadHuntSession,
-  loadPlatformToken,
   loadSettings,
   loadTheme,
   loadTregKey,
   saveHuntSession,
-  savePlatformToken,
   saveSettings,
   saveTheme,
 } from "@/lib/storage";
 import type {
+  ChatMessage,
   DiscoverResult,
   FreshProgram,
   HuntSession,
-  HuntStep,
   LookupResult,
   ProviderSettings,
   ThemePreference,
 } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
-import { VikeyLink } from "./VikeyLink";
 import { CommandPalette } from "./CommandPalette";
 import { EvidencePanel } from "./EvidencePanel";
-import { FindingsStep } from "./FindingsStep";
 import { Mark } from "./Mark";
-import { ProgramStep, applyLookup } from "./ProgramStep";
-import { ReportStep } from "./ReportStep";
-import { ScanStep } from "./ScanStep";
+import { applyLookup } from "./ProgramStep";
 import { ScopePanel } from "./ScopePanel";
 import { SettingsDialog } from "./SettingsDialog";
-
-const STEPS: Array<{ id: HuntStep; label: string }> = [
-  { id: "program", label: "Program" },
-  { id: "scan", label: "Scan" },
-  { id: "findings", label: "Findings" },
-  { id: "report", label: "Report" },
-];
-
-type MobilePane = "scope" | "chat" | "evidence";
 
 function resolveTheme(preference: ThemePreference): "light" | "dark" {
   if (preference === "light" || preference === "dark") return preference;
   if (typeof window === "undefined") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function assistantMessage(content: string, card?: ChatMessage["card"]): ChatMessage {
+  return { id: createId("msg"), role: "assistant", content, createdAt: Date.now(), card };
+}
+
+function userMessage(content: string): ChatMessage {
+  return { id: createId("msg"), role: "user", content, createdAt: Date.now() };
 }
 
 export function HuntApp() {
@@ -76,25 +64,14 @@ export function HuntApp() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
-  const [lookupInput, setLookupInput] = useState("");
-  const [tokenInput, setTokenInput] = useState("");
-  const [lookupBusy, setLookupBusy] = useState(false);
-  const [lookupError, setLookupError] = useState("");
-  const [discoverOpen, setDiscoverOpen] = useState(false);
-  const [discoverBusy, setDiscoverBusy] = useState(false);
-  const [discoverResult, setDiscoverResult] = useState<DiscoverResult | null>(null);
-  const [command, setCommand] = useState("");
-  const [openApiDraft, setOpenApiDraft] = useState("");
-  const [explain, setExplain] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [briefDraft, setBriefDraft] = useState("");
-  const [pluginDraft, setPluginDraft] = useState("");
-  const [airgapPassword, setAirgapPassword] = useState("");
-  const [mobilePane, setMobilePane] = useState<MobilePane>("chat");
+  const [pendingAuth, setPendingAuth] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const sessionRef = useRef<HuntSession>(session);
   const abortRef = useRef<AbortController | null>(null);
   const scanAbortRef = useRef<AbortController | null>(null);
   const resolvedTheme = resolveTheme(theme);
+  const live = hasUsableKey(settings) && Boolean(settings.model);
 
   const patchSession = useCallback((updater: (current: HuntSession) => HuntSession) => {
     const next = updater(sessionRef.current);
@@ -120,131 +97,11 @@ export function HuntApp() {
     saveTheme(theme);
   }, [resolvedTheme, theme]);
 
-  const live = hasUsableKey(settings) && Boolean(settings.model);
-
-  const go = useCallback(
-    (step: HuntStep) => {
-      patchSession((current) => ({ ...current, step }));
+  const append = useCallback(
+    (messages: ChatMessage[]) => {
+      patchSession((current) => ({ ...current, messages: [...current.messages, ...messages] }));
     },
     [patchSession],
-  );
-
-  const startPracticeLab = useCallback(() => {
-    replaceSession(practiceLabSession());
-    setLookupError("");
-    toast.success("Practice Lab loaded. Confirm it is the lab, then press Fresh bug.");
-  }, [replaceSession]);
-
-  const applyLookupResult = useCallback(
-    (result: LookupResult) => {
-      if (!result.ok || !result.scope) {
-        setLookupError(result.error || result.fallback || "Could not derive scope. Try another URL, or edit scope in Advanced.");
-        if (result.program) {
-          patchSession((current) => ({ ...current, record: result.program ?? current.record }));
-        }
-        return;
-      }
-      patchSession((current) => {
-        const next = applyLookup(current, result);
-        next.reconNotes = result.passiveNotes ?? [];
-        if (next.record && current.program.inScope) {
-          const diff = diffScope(current.program.inScope, next.program.inScope);
-          next.record = {
-            ...next.record,
-            previousInScope: current.program.inScope,
-            previousOutOfScope: current.program.outOfScope,
-            scopeDiff: { ...diff, checkedAt: Date.now() },
-          };
-          const notice = noticeFromScopes(next.program.name || "This program", current.program.inScope, next.program.inScope);
-          next.scopeNotice = notice ? formatScopeNotice(notice) : "";
-        }
-        return next;
-      });
-      setLookupError(result.fallback ?? "");
-      toast.success("Scope derived. Confirm authorization, then press Fresh bug.");
-    },
-    [patchSession],
-  );
-
-  const lookup = useCallback(
-    async (raw?: string) => {
-      const url = (raw ?? lookupInput).trim();
-      if (!url) {
-        setLookupError("Paste a program URL or a domain you are allowed to test.");
-        return false;
-      }
-      setLookupBusy(true);
-      setLookupError("");
-      try {
-        const token = tokenInput.trim();
-        if (token && sessionRef.current.record?.platform) {
-          savePlatformToken(sessionRef.current.record.platform, token);
-        }
-        const response = await fetch("/api/lookup", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url,
-            token: token || undefined,
-            tregKey: loadTregKey().trim() || undefined,
-          }),
-        });
-        const result = (await response.json()) as LookupResult;
-        applyLookupResult(result);
-        if (result.program?.platform) {
-          const saved = loadPlatformToken(result.program.platform);
-          if (saved && !tokenInput.trim()) setTokenInput(saved);
-        }
-        return Boolean(result.ok && result.scope);
-      } catch {
-        setLookupError("Could not derive scope. Try another URL, or edit scope in Advanced.");
-        return false;
-      } finally {
-        setLookupBusy(false);
-      }
-    },
-    [applyLookupResult, lookupInput, tokenInput],
-  );
-
-  const openDiscover = useCallback(async () => {
-    setDiscoverOpen(true);
-    setDiscoverBusy(true);
-    go("program");
-    try {
-      const response = await fetch("/api/discover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tregReady: loadTregKey().trim().length > 8 }),
-      });
-      const result = (await response.json()) as DiscoverResult;
-      setDiscoverResult(result);
-    } catch {
-      setDiscoverResult({ ok: false, programs: [], sources: [], error: "Could not load public program lists." });
-    } finally {
-      setDiscoverBusy(false);
-    }
-  }, [go]);
-
-  const freshBug = useCallback(async () => {
-    if (sessionRef.current.program.isPracticeLab) {
-      go("scan");
-      return;
-    }
-    if (!sessionRef.current.program.inScope.trim()) {
-      const ok = await lookup();
-      if (!ok) return;
-    }
-    go("scan");
-  }, [go, lookup]);
-
-  const pickDiscovered = useCallback(
-    async (program: FreshProgram) => {
-      setDiscoverOpen(false);
-      setLookupInput(program.url);
-      const ok = await lookup(program.url);
-      if (ok) go("scan");
-    },
-    [go, lookup],
   );
 
   const panicStop = useCallback(() => {
@@ -252,25 +109,27 @@ export function HuntApp() {
     abortRef.current?.abort();
     setBusy(false);
     setScanProgress(null);
-    patchSession((current) => ({
-      ...current,
-      timeline: [
-        ...current.timeline,
-        {
-          id: createId("step"),
-          title: "Stopped",
-          detail: "All in-flight scans and model turns were stopped.",
-          status: "blocked",
-          createdAt: Date.now(),
-        },
-      ],
-    }));
-    toast.message("Stopped. No more requests will be sent.");
-  }, [patchSession]);
+    setDraft("");
+    setPendingAuth(false);
+    append([assistantMessage("Stopped. No more requests will be sent.")]);
+    toast.message("Stopped.");
+  }, [append]);
+
+  const askAuthorization = useCallback(
+    (programName: string) => {
+      setPendingAuth(true);
+      append([
+        assistantMessage(
+          `I filled scope for ${programName} internally. Are you authorized to test this program? Reply yes to start the scan, or no to stop.`,
+          { type: "auth", programName },
+        ),
+      ]);
+    },
+    [append],
+  );
 
   const runScan = useCallback(async () => {
-    if (busy) return;
-    if (!sessionRef.current.authorization?.accepted) {
+    if (!sessionRef.current.authorization?.accepted && !sessionRef.current.program.isPracticeLab) {
       toast.error("Confirm authorization before scanning.");
       return;
     }
@@ -278,7 +137,12 @@ export function HuntApp() {
     scanAbortRef.current = new AbortController();
     const signal = scanAbortRef.current.signal;
     setBusy(true);
-    setScanProgress({ current: 0, total: 1, label: "Starting" });
+    setScanProgress({ current: 0, total: 1, label: "Starting scan" });
+    append([
+      assistantMessage(
+        `Scanning the derived surface for ${sessionRef.current.program.name || "this program"}. I will stay inside the hosts I extracted.`,
+      ),
+    ]);
     try {
       const patch = await runScopedScan(
         sessionRef.current,
@@ -296,49 +160,269 @@ export function HuntApp() {
         signal,
       );
       if (signal.aborted) return;
+      const findings = (patch.findings ?? sessionRef.current.findings).map((finding) =>
+        humanizeFinding(finding, sessionRef.current),
+      );
       patchSession((current) => ({
         ...current,
         ...patch,
-        findings: (patch.findings ?? current.findings).map((finding) => humanizeFinding(finding, current)),
+        findings,
         step: "findings",
       }));
-      toast.success("Scan finished. Review findings before you draft a report.");
+      const findingCards = findings.slice(0, 8).map((finding) =>
+        assistantMessage(`${finding.severity.toUpperCase()}: ${finding.title}`, {
+          type: "finding",
+          findingId: finding.id,
+        }),
+      );
+      const reportSession = { ...sessionRef.current, findings };
+      const markdown = sessionReportMarkdown(reportSession);
+      const submitHref = reportSession.record?.submitUrl;
+      const submitLabel = submitHref?.startsWith("mailto:") ? "Email the report" : "Open submit page";
+      append([
+        assistantMessage(
+          findings.length
+            ? `Scan finished. I found ${findings.length} item${findings.length === 1 ? "" : "s"} to review.`
+            : "Scan finished. No findings were recorded from the safe checks.",
+        ),
+        ...findingCards,
+        ...(markdown
+          ? [
+              assistantMessage("Here is a humanized report draft. Copy it, or open the submit contact.", {
+                type: "report",
+                markdown,
+                submitHref,
+                submitLabel,
+              }),
+            ]
+          : []),
+      ]);
     } catch (error) {
       if (signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
-        toast.message("Scan stopped.");
+        append([assistantMessage("Scan stopped.")]);
         return;
       }
-      toast.error(error instanceof Error ? error.message : "Scan failed.");
+      append([assistantMessage(error instanceof Error ? error.message : "Scan failed.")]);
     } finally {
       setBusy(false);
       setScanProgress(null);
     }
-  }, [busy, patchSession]);
+  }, [append, patchSession]);
 
-  const draftReport = useCallback(() => {
+  const confirmAuthorization = useCallback(() => {
+    setPendingAuth(false);
     patchSession((current) => ({
       ...current,
-      reportMarkdown: sessionReportMarkdown({
-        ...current,
-        findings: current.findings.map((finding) => humanizeFinding(finding, current)),
-      }),
-      step: "report",
+      authorization: {
+        accepted: true,
+        at: Date.now(),
+        programId: current.record?.id ?? "manual",
+      },
     }));
-  }, [patchSession]);
+    append([assistantMessage("Authorization saved. Starting the comprehensive scan.")]);
+    void runScan();
+  }, [append, patchSession, runScan]);
+
+  const declineAuthorization = useCallback(() => {
+    setPendingAuth(false);
+    append([assistantMessage("Okay. I will not scan until you confirm you are authorized.")]);
+  }, [append]);
+
+  const applyLookupToSession = useCallback(
+    (result: LookupResult, parsedName?: string) => {
+      if (!result.ok || !result.scope) return false;
+      patchSession((current) => {
+        const next = applyLookup(current, result);
+        next.reconNotes = result.passiveNotes ?? [];
+        if (parsedName) {
+          next.program = { ...next.program, name: parsedName };
+          if (next.record) next.record = { ...next.record, name: parsedName };
+        }
+        return next;
+      });
+      return true;
+    },
+    [patchSession],
+  );
+
+  const lookupTarget = useCallback(
+    async (url: string) => {
+      const response = await fetch("/api/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, tregKey: loadTregKey().trim() || undefined }),
+      });
+      return (await response.json()) as LookupResult;
+    },
+    [],
+  );
+
+  const intakeProgram = useCallback(
+    async (text: string) => {
+      const parsed = parseProgramPaste(text);
+      setBusy(true);
+      setDraft("Reading that program and filling scope…");
+      try {
+        const target = parsed.link || parsed.domain;
+        if (!target) {
+          append([
+            assistantMessage(
+              "I could not find a program link or domain in that paste. Add the program URL or site, then send it again.",
+            ),
+          ]);
+          return;
+        }
+        const result = await lookupTarget(target);
+        const ok = applyLookupToSession(result, parsed.name);
+        if (!ok) {
+          append([
+            assistantMessage(
+              result.error ||
+                "I could not derive hosts from that program yet. Paste the program URL again, or try Practice Lab.",
+            ),
+          ]);
+          return;
+        }
+        patchSession((current) => ({
+          ...current,
+          program: {
+            ...current.program,
+            name: parsed.name || current.program.name,
+            outOfScope: [current.program.outOfScope, ...parsed.outOfScopeHints].filter(Boolean).join("\n"),
+          },
+          record: current.record
+            ? {
+                ...current.record,
+                name: parsed.name || current.record.name,
+                url: parsed.link || current.record.url,
+                submitUrl: parsed.submitUrl || current.record.submitUrl,
+                bounty:
+                  parsed.bountyMin != null || parsed.bountyMax != null
+                    ? { min: parsed.bountyMin, max: parsed.bountyMax, currency: parsed.currency }
+                    : current.record.bounty,
+                rules: parsed.raw.slice(0, 4000),
+              }
+            : current.record,
+          reconNotes: [
+            ...(current.reconNotes ?? []),
+            ...(parsed.scopeHints.length ? [`Pasted scope hints: ${parsed.scopeHints.join(", ")}`] : []),
+          ],
+          authorization: null,
+        }));
+        const hosts = sessionRef.current.program.inScope
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, 8);
+        append([
+          assistantMessage(
+            [
+              `I read ${parsed.name}.`,
+              parsed.bountySummary ? `Bounty: ${parsed.bountySummary}` : "",
+              parsed.scopeHints.length ? `Scope hints: ${parsed.scopeHints.join(", ")}` : "",
+              parsed.submitEmail ? `Submit: ${parsed.submitEmail}` : "",
+              parsed.link ? `Link: ${parsed.link}` : "",
+              hosts.length ? `Derived hosts: ${hosts.join(", ")}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            {
+              type: "intake",
+              name: parsed.name,
+              bounty: parsed.bountySummary,
+              scope: parsed.scopeHints.length ? parsed.scopeHints : hosts,
+              submit: parsed.submitEmail || parsed.submitUrl,
+              link: parsed.link,
+            },
+          ),
+        ]);
+        askAuthorization(parsed.name);
+      } catch {
+        append([assistantMessage("I could not read that program. Paste the link again.")]);
+      } finally {
+        setBusy(false);
+        setDraft("");
+      }
+    },
+    [append, applyLookupToSession, askAuthorization, lookupTarget, patchSession],
+  );
+
+  const openDiscover = useCallback(async () => {
+    setBusy(true);
+    setDraft("Listing fresh public programs…");
+    patchSession((current) => ({ ...current, advanced: false }));
+    try {
+      const response = await fetch("/api/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tregReady: loadTregKey().trim().length > 8 }),
+      });
+      const result = (await response.json()) as DiscoverResult;
+      if (!result.ok || result.programs.length === 0) {
+        append([
+          assistantMessage(result.error || "I could not load public program lists right now. Paste a program post instead."),
+        ]);
+        return;
+      }
+      append([
+        assistantMessage(
+          "Here are fresh public programs. Pick one card. I will fill scope, then ask if you are authorized before scanning.",
+          { type: "programs", programs: result.programs.slice(0, 8) },
+        ),
+      ]);
+    } catch {
+      append([assistantMessage("Could not load public program lists.")]);
+    } finally {
+      setBusy(false);
+      setDraft("");
+    }
+  }, [append, patchSession]);
+
+  const pickDiscovered = useCallback(
+    async (program: FreshProgram) => {
+      append([userMessage(program.url), assistantMessage(`Opening ${program.name} and filling scope.`)]);
+      await intakeProgram(`${program.name}\nLink: ${program.url}`);
+    },
+    [append, intakeProgram],
+  );
+
+  const startPracticeLab = useCallback(() => {
+    const lab = practiceLabSession();
+    replaceSession({
+      ...lab,
+      messages: [
+        assistantMessage(
+          "Practice Lab is ready. Northwind Notes is a fictional target. Nothing leaves this browser.",
+        ),
+      ],
+    });
+    setPendingAuth(true);
+    patchSession((current) => ({
+      ...current,
+      messages: [
+        ...current.messages,
+        assistantMessage("Are you authorized to test this Practice Lab target? Reply yes to start the scan.", {
+          type: "auth",
+          programName: "Practice Lab",
+        }),
+      ],
+    }));
+  }, [patchSession, replaceSession]);
 
   const copyReport = useCallback(async () => {
     const markdown = sessionRef.current.reportMarkdown || sessionReportMarkdown(sessionRef.current);
     if (!markdown) return;
     await navigator.clipboard.writeText(markdown);
-    setCopied(true);
     toast.success("Report copied.");
-    window.setTimeout(() => setCopied(false), 1600);
   }, []);
 
   const openSubmit = useCallback(() => {
-    const url = sessionRef.current.record?.submitUrl;
-    if (url) window.open(url, "_blank", "noopener");
-    else toast.message("No submit URL for this program. Copy the report and paste it on the program page.");
+    const href = sessionRef.current.record?.submitUrl;
+    if (!href) {
+      toast.message("No submit contact yet. Copy the report and send it yourself.");
+      return;
+    }
+    window.open(href, "_blank", "noopener");
   }, []);
 
   const send = useCallback(
@@ -348,59 +432,42 @@ export function HuntApp() {
       const lower = content.toLowerCase();
       if (lower === "stop" || lower === "panic" || lower === "berhenti") {
         setComposer("");
-        setCommand("");
         panicStop();
+        return;
+      }
+      if (pendingAuth && isAffirmative(content)) {
+        setComposer("");
+        append([userMessage(content)]);
+        confirmAuthorization();
+        return;
+      }
+      if (pendingAuth && isNegative(content)) {
+        setComposer("");
+        append([userMessage(content)]);
+        declineAuthorization();
+        return;
+      }
+      if (isFreshDiscoverCommand(content)) {
+        setComposer("");
+        append([userMessage(content)]);
+        void openDiscover();
+        return;
+      }
+      if (/^(practice lab|start practice lab|lab)$/i.test(content)) {
+        setComposer("");
+        startPracticeLab();
+        return;
+      }
+      if (looksLikeProgramPaste(content)) {
+        setComposer("");
+        append([userMessage(content)]);
+        void intakeProgram(content);
         return;
       }
       if (busy) return;
       setComposer("");
-      if (lower.includes("scan fresh bug") || lower.includes("cari fresh bug")) {
-        void openDiscover();
-        return;
-      }
-      if (lower === "fresh bug" || lower === "cari bug") {
-        void freshBug();
-        return;
-      }
-
-      if (content.startsWith("/")) {
-        const command = content.slice(1).toLowerCase();
-        if (command.startsWith("scan")) {
-          go("scan");
-          return;
-        }
-        if (command.startsWith("report")) {
-          draftReport();
-          return;
-        }
-        if (command.startsWith("lab")) {
-          startPracticeLab();
-          return;
-        }
-        if (command.startsWith("explain")) {
-          const finding =
-            sessionRef.current.findings.find((item) => item.id === sessionRef.current.selectedFindingId) ??
-            sessionRef.current.findings[0];
-          setExplain(
-            finding
-              ? `${finding.title}. ${finding.layman || finding.summary} Impact: ${finding.businessImpact || finding.impact}`
-              : "Record a finding first.",
-          );
-          go("findings");
-          return;
-        }
-      }
-
       setBusy(true);
-      setMobilePane("chat");
-      patchSession((current) => ({
-        ...current,
-        messages: [
-          ...current.messages,
-          { id: createId("msg"), role: "user", content, createdAt: Date.now() },
-        ],
-      }));
-
+      append([userMessage(content)]);
       try {
         if (live) {
           abortRef.current?.abort();
@@ -431,101 +498,30 @@ export function HuntApp() {
           setDraft("");
           return;
         }
-        const message =
-          error instanceof Error ? error.message : "The model could not finish that turn. Try again.";
-        patchSession((current) => ({
-          ...current,
-          messages: [
-            ...current.messages,
-            { id: createId("msg"), role: "assistant", content: message, createdAt: Date.now() },
-          ],
-        }));
+        append([
+          assistantMessage(error instanceof Error ? error.message : "The model could not finish that turn. Try again."),
+        ]);
         setDraft("");
       } finally {
         setBusy(false);
       }
     },
-    [busy, composer, draftReport, freshBug, go, live, openDiscover, panicStop, patchSession, settings, startPracticeLab],
+    [
+      append,
+      busy,
+      composer,
+      confirmAuthorization,
+      declineAuthorization,
+      intakeProgram,
+      live,
+      openDiscover,
+      panicStop,
+      patchSession,
+      pendingAuth,
+      settings,
+      startPracticeLab,
+    ],
   );
-
-  const submitCommand = useCallback(() => {
-    const value = command.trim();
-    if (!value) return;
-    setCommand("");
-    void send(value);
-  }, [command, send]);
-
-  const buildBrief = useCallback(async () => {
-    const raw = briefDraft.trim();
-    if (!raw) {
-      toast.error("Paste a writeup URL or the writeup text.");
-      return;
-    }
-    try {
-      if (/^https?:\/\//i.test(raw)) {
-        const response = await fetch("/api/brief", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: raw }),
-        });
-        const payload = (await response.json()) as { ok?: boolean; brief?: HuntSession["huntBrief"]; error?: string };
-        if (!payload.ok || !payload.brief) {
-          toast.error(payload.error || "Could not read that writeup.");
-          return;
-        }
-        patchSession((current) => ({ ...current, huntBrief: payload.brief ?? null }));
-      } else {
-        patchSession((current) => ({ ...current, huntBrief: briefFromWriteup(raw) }));
-      }
-      toast.success("Hunt checklist ready. Stay inside the current scope.");
-    } catch {
-      toast.error("Could not build that hunt brief.");
-    }
-  }, [briefDraft, patchSession]);
-
-  const watchCurrent = useCallback(() => {
-    const current = sessionRef.current;
-    if (!current.program.inScope.trim()) {
-      toast.error("Pick a program first.");
-      return;
-    }
-    watchProgram({
-      id: current.record?.id ?? current.program.name,
-      name: current.program.name || "Watched program",
-      url: current.record?.url,
-      inScope: current.program.inScope,
-      outOfScope: current.program.outOfScope,
-      checkedAt: Date.now(),
-    });
-    toast.success("Watching this program. HuntDesk will check scope again tomorrow.");
-  }, []);
-
-  useEffect(() => {
-    const due = watchesDue(loadWatchedPrograms());
-    if (due.length === 0) return;
-    void (async () => {
-      for (const item of due) {
-        if (!item.url) continue;
-        try {
-          const response = await fetch("/api/lookup", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url: item.url }),
-          });
-          const result = (await response.json()) as LookupResult;
-          if (!result.ok || !result.scope) continue;
-          const notice = noticeFromScopes(item.name, item.inScope, result.scope.inScope);
-          watchProgram({ ...item, inScope: result.scope.inScope, outOfScope: result.scope.outOfScope, checkedAt: Date.now() });
-          if (notice) {
-            patchSession((current) => ({ ...current, scopeNotice: formatScopeNotice(notice) }));
-            toast.message(formatScopeNotice(notice));
-          }
-        } catch {
-          // A missed daily check should not block the desk.
-        }
-      }
-    })();
-  }, [patchSession]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -536,6 +532,8 @@ export function HuntApp() {
       if (event.key === "Escape") {
         setPaletteOpen(false);
         setSettingsOpen(false);
+        setDrawerOpen(false);
+        setMoreOpen(false);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -544,35 +542,12 @@ export function HuntApp() {
 
   const actions = useMemo(
     () => [
-      { id: "lab", label: "/lab Start Practice Lab", run: () => startPracticeLab() },
-      { id: "fresh", label: "Fresh bug / Cari bug", run: () => go(session.program.inScope ? "scan" : "program") },
-      { id: "discover", label: "Scan fresh bug / Cari fresh bug", run: () => void openDiscover() },
-      { id: "scan", label: "/scan Run comprehensive scan", run: () => go("scan") },
-      { id: "findings", label: "Open findings", run: () => go("findings") },
-      { id: "report", label: "/report Draft report", run: draftReport },
-      {
-        id: "explain",
-        label: "/explain this finding",
-        run: () => {
-          const finding =
-            session.findings.find((item) => item.id === session.selectedFindingId) ?? session.findings[0];
-          setExplain(
-            finding
-              ? `${finding.title}. ${finding.layman || finding.summary}`
-              : "Record a finding first.",
-          );
-          go("findings");
-        },
-      },
+      { id: "fresh", label: "Scan fresh", run: () => void send("scan fresh") },
+      { id: "lab", label: "Practice Lab", run: () => startPracticeLab() },
       { id: "settings", label: "Open provider settings", run: () => setSettingsOpen(true) },
       {
-        id: "theme",
-        label: resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme",
-        run: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
-      },
-      {
         id: "advanced",
-        label: session.advanced ? "Leave advanced mode" : "Open advanced mode",
+        label: session.advanced ? "Back to chat" : "Open buried Advanced desk",
         run: () => patchSession((current) => ({ ...current, advanced: !current.advanced })),
       },
       {
@@ -581,37 +556,33 @@ export function HuntApp() {
         run: () => {
           replaceSession(emptyHuntSession());
           setDraft("");
+          setPendingAuth(false);
+          setDrawerOpen(false);
         },
       },
     ],
-    [draftReport, go, openDiscover, patchSession, replaceSession, resolvedTheme, session, startPracticeLab],
+    [patchSession, replaceSession, send, session.advanced, startPracticeLab],
   );
+
+  const hasDrawerContent = session.evidence.length > 0 || session.findings.length > 0 || Boolean(session.reportMarkdown);
+  const progressLabel = scanProgress
+    ? `${scanProgress.current}/${scanProgress.total} ${scanProgress.label}`
+    : busy
+      ? "Working"
+      : "";
 
   return (
     <div className="hd-app">
       <Toaster position="top-center" theme={resolvedTheme} />
       <header className="hd-topbar hd-glass">
-        <div className="hd-brand">
+        <Link className="hd-brand" href="/">
           <Mark />
           {PRODUCT_NAME}
-        </div>
-        <div className="hd-top-center">
-          <nav className="hd-stepper" aria-label="Hunt steps">
-            {STEPS.map((step) => (
-              <button
-                key={step.id}
-                type="button"
-                data-active={session.step === step.id}
-                onClick={() => go(step.id)}
-              >
-                {session.step === step.id ? (
-                  <motion.span className="hd-stepper-pill" layoutId="step-pill" />
-                ) : null}
-                <span>{step.label}</span>
-              </button>
-            ))}
-          </nav>
-        </div>
+        </Link>
+        <nav className="hd-top-center hd-site-links" aria-label="Site">
+          <Link href="/docs">Docs</Link>
+          <Link href="/how-it-works">How it works</Link>
+        </nav>
         <div className="hd-top-actions">
           {busy ? (
             <button className="hd-btn hd-stop" type="button" onClick={panicStop}>
@@ -621,331 +592,144 @@ export function HuntApp() {
           <button
             className="hd-btn hd-btn-ghost"
             type="button"
-            onClick={() => patchSession((current) => ({ ...current, advanced: !current.advanced }))}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
           >
-            {session.advanced ? "Guided" : "Advanced"}
-          </button>
-          <button className="hd-btn hd-btn-ghost" type="button" onClick={() => setPaletteOpen(true)}>
-            <Command size={14} />
-            <span>K</span>
-          </button>
-          <button
-            className="hd-btn hd-icon-btn hd-btn-ghost"
-            type="button"
-            aria-label="Toggle theme"
-            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          >
-            {resolvedTheme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button
-            className="hd-btn hd-icon-btn hd-btn-ghost"
-            type="button"
-            aria-label="Settings"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings size={16} />
+            <Menu size={16} />
+            Menu
           </button>
         </div>
       </header>
 
-      {!live ? (
-        <div className="hd-banner" style={{ margin: "10px 12px 0", borderRadius: 12 }}>
-          <span>No API key yet. Practice Lab still runs with sample data.</span>
-          <span className="hd-chips">
-            <button className="hd-btn" type="button" onClick={() => setSettingsOpen(true)}>
-              Add Vikey key
-            </button>
-            <VikeyLink />
-          </span>
+      {moreOpen ? (
+        <aside className="hd-menu hd-glass" aria-label="HuntDesk menu">
+          <p className="hd-kicker">Open when you need it</p>
+          <Link href="/docs" onClick={() => setMoreOpen(false)}>Docs</Link>
+          <Link href="/how-it-works" onClick={() => setMoreOpen(false)}>How it works</Link>
+          <button type="button" onClick={() => { setSettingsOpen(true); setMoreOpen(false); }}>Settings, keys, and Treg</button>
+          <button type="button" onClick={() => { startPracticeLab(); setMoreOpen(false); }}>Practice Lab</button>
+          <button type="button" onClick={() => { void send("scan fresh"); setMoreOpen(false); }}>Scan fresh programs</button>
+          <button type="button" onClick={() => { setDrawerOpen(true); setMoreOpen(false); }} disabled={!hasDrawerContent}>
+            Findings, evidence, and report
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              patchSession((current) => ({ ...current, advanced: !current.advanced }));
+              setMoreOpen(false);
+            }}
+          >
+            {session.advanced ? "Back to chat" : "Advanced scope desk"}
+          </button>
+          <button type="button" onClick={() => setPaletteOpen(true)}>Command bar</button>
+          <button
+            type="button"
+            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+          >
+            {resolvedTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+            {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              replaceSession(emptyHuntSession());
+              setPendingAuth(false);
+              setDrawerOpen(false);
+              setMoreOpen(false);
+            }}
+          >
+            New hunt
+          </button>
+        </aside>
+      ) : null}
+
+      {session.advanced ? (
+        <div className="hd-banner hd-advanced-banner" style={{ margin: "10px 12px 0", borderRadius: 12 }}>
+          <span>You are in the buried Advanced desk. Switch back to chat for the simple hunt.</span>
+          <button
+            className="hd-btn hd-btn-primary"
+            type="button"
+            onClick={() => patchSession((current) => ({ ...current, advanced: false }))}
+          >
+            Back to chat
+          </button>
         </div>
       ) : null}
 
-      <div className="hd-stage">
+      <div className="hd-stage hd-chat-stage">
         {session.advanced ? (
           <div className="hd-stage-card hd-glass">
             <div className="hd-shell">
-              <div className="hd-pane" data-active={mobilePane === "scope"}>
+              <div className="hd-pane" data-active="true">
                 <ScopePanel
                   program={session.program}
                   onChange={(program) => patchSession((current) => ({ ...current, program }))}
                   onStartLab={startPracticeLab}
                 />
               </div>
-              <div className="hd-pane" data-active={mobilePane === "chat"}>
+              <div className="hd-pane" data-active="true">
                 <ChatPanel
-                  messages={session.messages}
+                  session={session}
                   draft={draft}
-                  timeline={session.timeline}
                   busy={busy}
-                  hasKey={live}
-                  practiceLab={session.program.isPracticeLab}
                   composer={composer}
+                  pendingAuth={pendingAuth}
+                  progressLabel={progressLabel}
                   onComposer={setComposer}
                   onSend={() => void send()}
-                  onStartLab={startPracticeLab}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                  onSuggestion={(value) => void send(value)}
+                  onPickProgram={(program) => void pickDiscovered(program)}
+                  onConfirmAuth={confirmAuthorization}
+                  onDeclineAuth={declineAuthorization}
+                  onCopyReport={() => void copyReport()}
+                  onOpenSubmit={openSubmit}
                 />
               </div>
-              <div className="hd-pane" data-active={mobilePane === "evidence"}>
+              <div className="hd-pane" data-active="true">
                 <EvidencePanel
                   session={session}
                   onExport={() => void copyReport()}
-                  onDraftReport={draftReport}
+                  onDraftReport={() => {
+                    const markdown = sessionReportMarkdown(sessionRef.current);
+                    patchSession((current) => ({ ...current, reportMarkdown: markdown }));
+                  }}
                 />
               </div>
             </div>
-            <div className="hd-panel-body" style={{ borderTop: "1px solid var(--border)", maxHeight: 180 }}>
-              <div className="hd-kicker">Suggested</div>
-              <div className="hd-chips" style={{ marginTop: 8 }}>
-                {suggestedActions(session).map((item) => (
-                  <button key={item} className="hd-chip" type="button" onClick={() => void send(item)}>
-                    {item}
-                  </button>
-                ))}
-              </div>
-              <p className="hd-help" style={{ marginTop: 8 }}>
-                Privacy mode keeps keys, tokens, and hunt notes in this browser. Collaboration is a local
-                stub: copy the hunt JSON if you need to share a draft with a teammate.
-              </p>
-              <button
-                className="hd-btn"
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(JSON.stringify(session, null, 2));
-                  toast.success("Hunt JSON copied.");
-                }}
-              >
-                Copy hunt JSON
-              </button>
-            </div>
           </div>
         ) : (
-          <div className="hd-stage-card hd-glass">
-            <header className="hd-panel-head">
-              <span className="hd-kicker">{session.program.name || "No program selected"}</span>
-              <span className="hd-badge">{live ? "Live model" : "Sample data"}</span>
-            </header>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={session.step}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-              >
-                {session.step === "program" ? (
-                  <ProgramStep
-                    session={session}
-                    hasKey={live}
-                    lookupInput={lookupInput}
-                    tokenInput={tokenInput}
-                    lookupBusy={lookupBusy}
-                    lookupError={lookupError}
-                    discoverOpen={discoverOpen}
-                    discoverBusy={discoverBusy}
-                    discoverResult={discoverResult}
-                    command={command}
-                    briefDraft={briefDraft}
-                    onBriefDraft={setBriefDraft}
-                    onBuildBrief={() => void buildBrief()}
-                    onWatch={watchCurrent}
-                    onLookupInput={setLookupInput}
-                    onTokenInput={setTokenInput}
-                    onCommand={setCommand}
-                    onCommandSubmit={submitCommand}
-                    onFreshBug={() => void freshBug()}
-                    onDiscover={() => void openDiscover()}
-                    onPickProgram={(program) => void pickDiscovered(program)}
-                    onCloseDiscover={() => setDiscoverOpen(false)}
-                    onStartLab={startPracticeLab}
-                    onOpenSettings={() => setSettingsOpen(true)}
-                    onOpenAdvanced={() => patchSession((current) => ({ ...current, advanced: true }))}
-                  />
-                ) : null}
-                {session.step === "scan" ? (
-                  <ScanStep
-                    session={session}
-                    busy={busy}
-                    progress={scanProgress}
-                    openApiDraft={openApiDraft}
-                    onOpenApiDraft={setOpenApiDraft}
-                    onImportOpenApi={() => {
-                      const endpoints = parseOpenApi(openApiDraft);
-                      patchSession((current) => ({ ...current, openApiEndpoints: endpoints }));
-                      toast.success(`${endpoints.length} paths imported.`);
-                    }}
-                    onAuthorize={(accepted) =>
-                      patchSession((current) => ({
-                        ...current,
-                        authorization: accepted
-                          ? {
-                              accepted: true,
-                              at: Date.now(),
-                              programId: current.record?.id ?? "manual",
-                            }
-                          : null,
-                      }))
-                    }
-                    onMode={(scanMode) => patchSession((current) => ({ ...current, scanMode }))}
-                    onRate={(scanRateMs) => patchSession((current) => ({ ...current, scanRateMs }))}
-                    onScan={() => void runScan()}
-                    onStop={panicStop}
-                    command={command}
-                    onCommand={setCommand}
-                    onCommandSubmit={submitCommand}
-                    onBack={() => go("program")}
-                    onContinue={() => go("findings")}
-                  />
-                ) : null}
-                {session.step === "findings" ? (
-                  <FindingsStep
-                    session={session}
-                    explain={explain}
-                    onSelect={(id) => patchSession((current) => ({ ...current, selectedFindingId: id }))}
-                    onExplain={() => {
-                      const finding =
-                        session.findings.find((item) => item.id === session.selectedFindingId) ??
-                        session.findings[0];
-                      setExplain(
-                        finding
-                          ? `${finding.title}. ${finding.layman || finding.summary} Business impact: ${
-                              finding.businessImpact || finding.impact
-                            }`
-                          : "Record a finding first.",
-                      );
-                    }}
-                    onAddManual={() => {
-                      const finding = humanizeFinding(
-                        {
-                          id: createId("finding"),
-                          title: "Manual finding",
-                          severity: "medium",
-                          summary: "",
-                          steps: "1. Describe the request.\n2. Describe the response.\n3. Note the impact.",
-                          impact: "",
-                          remediation: "",
-                          createdAt: Date.now(),
-                          bugType: "other",
-                        },
-                        session,
-                      );
-                      patchSession((current) => ({
-                        ...current,
-                        findings: [...current.findings, finding],
-                        selectedFindingId: finding.id,
-                      }));
-                    }}
-                    onReplay={() => {
-                      const finding =
-                        session.findings.find((item) => item.id === session.selectedFindingId) ?? session.findings[0];
-                      if (!finding) return;
-                      const replay = replayInSandbox(finding);
-                      patchSession((current) => ({
-                        ...current,
-                        sandboxNote: `${replay.title}\n${replay.note}\n\n${replay.request}\n\n${replay.response}`,
-                      }));
-                      toast.success("Replayed in Practice Lab. The real target was not contacted.");
-                    }}
-                    onProof={() => {
-                      downloadProofPackage(sessionRef.current);
-                      toast.success("Proof ZIP downloaded.");
-                    }}
-                    pluginDraft={pluginDraft}
-                    onPluginDraft={setPluginDraft}
-                    onRunPlugins={() => {
-                      const extra = pluginDraft.trim() ? parsePluginPack(pluginDraft) : null;
-                      const notes = runPlugins(sessionRef.current, extra ? [extra] : []);
-                      patchSession((current) => ({
-                        ...current,
-                        pluginNotes: notes.length ? notes : ["No plugin matched this hunt yet."],
-                      }));
-                    }}
-                    onBack={() => go("scan")}
-                    onContinue={draftReport}
-                  />
-                ) : null}
-                {session.step === "report" ? (
-                  <ReportStep
-                    session={session}
-                    copied={copied}
-                    onVoice={(voice) =>
-                      patchSession((current) => ({
-                        ...current,
-                        reportPrefs: { ...current.reportPrefs, voice },
-                        reportMarkdown: sessionReportMarkdown({
-                          ...current,
-                          reportPrefs: { ...current.reportPrefs, voice },
-                        }),
-                      }))
-                    }
-                    onAi={(aiAssisted) =>
-                      patchSession((current) => ({
-                        ...current,
-                        reportPrefs: { ...current.reportPrefs, aiAssisted },
-                        reportMarkdown: sessionReportMarkdown({
-                          ...current,
-                          reportPrefs: { ...current.reportPrefs, aiAssisted },
-                        }),
-                      }))
-                    }
-                    onDraft={draftReport}
-                    onCopy={() => void copyReport()}
-                    onOpenSubmit={openSubmit}
-                    onMarkSubmitted={() => {
-                      const finding =
-                        session.findings.find((item) => item.id === session.selectedFindingId) ??
-                        session.findings[0];
-                      if (!finding) return;
-                      patchSession((current) => ({
-                        ...current,
-                        submissions: [
-                          ...current.submissions,
-                          {
-                            id: createId("sub"),
-                            findingId: finding.id,
-                            title: finding.title,
-                            status: "submitted",
-                            updatedAt: Date.now(),
-                          },
-                        ],
-                      }));
-                      toast.success("Marked as submitted.");
-                    }}
-                    onProof={() => {
-                      downloadProofPackage(sessionRef.current);
-                      toast.success("Proof ZIP downloaded.");
-                    }}
-                    airgapPassword={airgapPassword}
-                    onAirgapPassword={setAirgapPassword}
-                    onAirgap={() => {
-                      downloadAirgapPack(sessionRef.current, airgapPassword);
-                      setAirgapPassword("");
-                      toast.success("Air-gap pack downloaded.");
-                    }}
-                    onBack={() => go("findings")}
-                  />
-                ) : null}
-              </motion.div>
-            </AnimatePresence>
+          <div className="hd-chat-layout">
+            <div className="hd-stage-card hd-glass hd-chat-column">
+              <ChatPanel
+                session={session}
+                draft={draft}
+                busy={busy}
+                composer={composer}
+                pendingAuth={pendingAuth}
+                progressLabel={progressLabel}
+                onComposer={setComposer}
+                onSend={() => void send()}
+                onPickProgram={(program) => void pickDiscovered(program)}
+                onConfirmAuth={confirmAuthorization}
+                onDeclineAuth={declineAuthorization}
+                onCopyReport={() => void copyReport()}
+                onOpenSubmit={openSubmit}
+              />
+            </div>
+            {drawerOpen && hasDrawerContent ? (
+              <aside className="hd-stage-card hd-glass hd-drawer">
+                <EvidencePanel
+                  session={session}
+                  onExport={() => void copyReport()}
+                  onDraftReport={() => {
+                    const markdown = sessionReportMarkdown(sessionRef.current);
+                    patchSession((current) => ({ ...current, reportMarkdown: markdown }));
+                  }}
+                />
+              </aside>
+            ) : null}
           </div>
         )}
       </div>
-
-      {session.advanced ? (
-        <nav className="hd-mobile-tabs hd-glass">
-          {(["scope", "chat", "evidence"] as MobilePane[]).map((pane) => (
-            <button
-              key={pane}
-              type="button"
-              data-active={mobilePane === pane}
-              onClick={() => setMobilePane(pane)}
-            >
-              {pane === "scope" ? "Scope" : pane === "chat" ? "Agent" : "Evidence"}
-            </button>
-          ))}
-        </nav>
-      ) : null}
 
       <SettingsDialog
         key={settingsOpen ? "open" : "closed"}

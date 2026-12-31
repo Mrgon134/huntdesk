@@ -1,6 +1,6 @@
 # HuntDesk
 
-HuntDesk is an open-source web app for authorized bug bounty hunting. The main action is **Fresh bug / Cari bug**: pick a program or paste a URL, let HuntDesk derive scope, confirm you are authorized, then scan that whole in-scope surface.
+HuntDesk is an open-source web app for authorized bug bounty hunting. The home screen is a chat. Paste a bug bounty post, a program link, or say `scan fresh`. HuntDesk extracts the program, fills scope internally, asks once if you are authorized, then scans that surface. Docs and How it works are linked from the chat. Settings, evidence, and the advanced desk stay in the menu.
 
 There is no HuntDesk account and no login. Open it locally, paste keys in the browser, and go. Keys stay on your computer.
 
