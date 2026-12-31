@@ -62,19 +62,29 @@ export const DEFAULT_SETTINGS: ProviderSettings = {
   customBaseUrl: false,
 };
 
-export const VIKEY_UNCENSORED_DEFAULT = "vikey/deepseek-v4.1-flash-1017-uncensored";
+export const VIKEY_UNCENSORED_DEFAULT = "vikey/deepseek-v4.1-flash-1214-uncensored";
 
 export const VIKEY_UNCENSORED_MODELS: readonly ModelDescriptor[] = [
+  {
+    id: "vikey/deepseek-v4.1-flash-1214-uncensored",
+    name: "DeepSeek V4.1 Flash",
+    provider: "Vikey",
+    variant: "build 1214 (newest, best for agents)",
+    type: "uncensored",
+    typeLabel: "Uncensored",
+    displayTitle: "DeepSeek V4.1 Flash · Uncensored · build 1214 (newest)",
+    shortLabel: "DeepSeek V4.1 Flash 1214 · Uncensored",
+    recommended: true,
+  },
   {
     id: "vikey/deepseek-v4.1-flash-1017-uncensored",
     name: "DeepSeek V4.1 Flash",
     provider: "Vikey",
-    variant: "build 1017 (newest)",
+    variant: "build 1017",
     type: "uncensored",
     typeLabel: "Uncensored",
-    displayTitle: "DeepSeek V4.1 Flash · Uncensored · build 1017 (newest)",
-    shortLabel: "DeepSeek V4.1 Flash · Uncensored",
-    recommended: true,
+    displayTitle: "DeepSeek V4.1 Flash · Uncensored · build 1017",
+    shortLabel: "DeepSeek V4.1 Flash 1017 · Uncensored",
   },
   {
     id: "vikey/deepseek-v4.1-flash-uncensored",
