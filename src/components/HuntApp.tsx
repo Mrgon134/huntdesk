@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { ReportSessionContext } from "./ReportDownload";
+import { labelReportMarkdown } from "@/lib/report-parts";
+import { buildEvidenceReport, findingEvidence, reportToMarkdown } from "@/lib/evidence-report";
+import { findReportFinding } from "./ReportDraftPreview";
 import { runLiveTurn } from "@/lib/agent-loop";
 import { isFreshDiscoverCommand } from "@/lib/commands";
 import { createId } from "@/lib/ids";
@@ -1523,8 +1526,13 @@ export function HuntApp() {
     const markdown = sessionRef.current.reportMarkdown || sessionReportMarkdown(sessionRef.current);
     if (!markdown) return;
     try {
-      await navigator.clipboard.writeText(markdown);
-      toast.success("Report copied.");
+      const current = sessionRef.current;
+      const finding = findReportFinding(markdown, current);
+      const source = finding && findingEvidence(finding, current).length > 0
+        ? reportToMarkdown(buildEvidenceReport(finding, current))
+        : markdown;
+      await navigator.clipboard.writeText(labelReportMarkdown(source));
+      toast.success("Laporan tersalin. Simpan judul dan body di kolom yang terpisah ya.");
     } catch {
       toast.error("Could not copy report.");
     }

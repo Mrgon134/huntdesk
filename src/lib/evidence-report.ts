@@ -4,7 +4,7 @@ import type { Finding, HuntSession } from "./types";
 const UNKNOWN = "isi sesuai halaman program";
 
 export type ReportBlock =
-  | { kind: "h1" | "h2" | "h3" | "p" | "code"; text: string }
+  | { kind: "label" | "h1" | "h2" | "h3" | "p" | "code"; text: string }
   | { kind: "item"; text: string; marker: string };
 
 export type EvidencePair = { request: string; response: string };
@@ -200,8 +200,8 @@ export function buildEvidenceReport(f: Finding, session: HuntSession | null): Re
   } else {
     steps.push("Cari jalur pelaporan resmi di halaman program: " + UNKNOWN + ". Bisa berupa formulir platform, formulir milik program, atau email kontak keamanan.");
   }
-  steps.push("Salin judul, tingkat keparahan (severity), dan URL yang terdampak ke kolom yang sesuai.");
-  steps.push("Tempel isi laporan mulai dari Summary sampai Recommended Remediation, termasuk langkah reproduksi dan bukti request/response. Hapus data pribadi, password, cookie, atau token yang masih tersisa.");
+  steps.push("Klik Salin judul dan paste hanya isi bagian JUDUL ke kolom Title. Jangan ikut menyalin label bagiannya.");
+  steps.push("Klik Salin body dan paste seluruh isi bagian BODY ke kolom Description, termasuk severity, URL yang terdampak, langkah reproduksi, dan bukti request/response. Hapus data pribadi, password, cookie, atau token yang masih tersisa.");
   steps.push("Kalau program menerima lampiran, unggah file PDF laporan ini. Kalau diminta format lain: isi sesuai halaman program.");
   steps.push("Baca ulang, kirim satu laporan untuk temuan ini, lalu pantau balasan dari program. Jangan publikasikan detail temuan sebelum program mengizinkan.");
   steps.forEach((s, i) => item(i + 1, s));

@@ -17,6 +17,7 @@ import type {
   TimelineStep,
 } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
+import { ReportDraftPreview, findReportFinding } from "./ReportDraftPreview";
 import { ModelFooter } from "./ModelBadge";
 import { ScanRunCard } from "./ScanRunCard";
 
@@ -191,7 +192,6 @@ export function ChatPanel({
   onPickProgram,
   onConfirmAuth,
   onDeclineAuth,
-  onCopyReport,
   onOpenSubmit,
   onOpenSettings,
   onStartPracticeLab,
@@ -344,17 +344,15 @@ export function ChatPanel({
                     {message.card?.type === "report" ? (
                       <article className="hd-chat-card">
                         <div className="hd-kicker">Report draft</div>
-                        <MarkdownBody text={message.card.markdown} />
+                        <ReportDraftPreview markdown={message.card.markdown} session={session} />
                         {(() => {
                           const card = message.card;
                           if (card?.type !== "report") return null;
-                          const found = session.findings.find((f) => card.markdown.split("\n")[0] === "# " + f.title);
+                          const found = findReportFinding(card.markdown, session);
                           return found ? <ReportDownload finding={found} /> : null;
                         })()}
                         <div className="hd-chips" style={{ marginTop: 10 }}>
-                          <button className="hd-btn hd-btn-primary" type="button" onClick={onCopyReport}>
-                            Copy report
-                          </button>
+
                           {message.card.submitHref ? (
                             <button className="hd-btn" type="button" onClick={onOpenSubmit}>
                               {message.card.submitLabel || "Open submit"}

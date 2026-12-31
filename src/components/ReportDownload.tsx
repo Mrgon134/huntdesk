@@ -3,6 +3,7 @@
 import { createContext, useContext, useState } from "react";
 import { Download, FileText } from "lucide-react";
 import { buildEvidenceReport, findingEvidence, reportFilename, reportToMarkdown } from "@/lib/evidence-report";
+import { labelReportMarkdown } from "@/lib/report-parts";
 import type { Finding, HuntSession } from "@/lib/types";
 
 export const ReportSessionContext = createContext<HuntSession | null>(null);
@@ -29,7 +30,7 @@ export function ReportDownload({ finding }: { finding: Finding }) {
     try {
       const blocks = buildEvidenceReport(finding, session);
       if (format === "md") {
-        save(reportToMarkdown(blocks), "text/markdown;charset=utf-8", reportFilename(finding, "md"));
+        save(labelReportMarkdown(reportToMarkdown(blocks)), "text/markdown;charset=utf-8", reportFilename(finding, "md"));
       } else {
         setBusy(true);
         const { reportToPdf } = await import("@/lib/evidence-report-pdf");

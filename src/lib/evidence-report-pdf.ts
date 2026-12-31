@@ -114,20 +114,31 @@ export async function reportToPdf(blocks: ReportBlock[]): Promise<Uint8Array> {
     }
   }
 
-  for (const block of blocks) {
+  const labeled: ReportBlock[] = [];
+  for (const original of blocks) {
+    if (original.kind === "h1") {
+      labeled.push({ kind: "label", text: "1. JUDUL (paste ke kolom Title)" });
+      labeled.push(original);
+      labeled.push({ kind: "label", text: "2. BODY (paste ke kolom Description)" });
+    } else {
+      labeled.push(original);
+    }
+  }
+
+  for (const block of labeled) {
     // Give the personal submission guide its own page so it is easy to leave out.
     if (block.kind === "h2" && block.text === "Panduan submit" && y < H - 62) newPage();
 
-    const font = block.kind === "code" ? mono : block.kind.startsWith("h") ? bold : regular;
-    const size = block.kind === "h1" ? 22 : block.kind === "h2" ? 15 : block.kind === "h3" ? 11.5 :
+    const font = block.kind === "code" ? mono : block.kind.startsWith("h") || block.kind === "label" ? bold : regular;
+    const size = block.kind === "label" ? 12.5 : block.kind === "h1" ? 22 : block.kind === "h2" ? 15 : block.kind === "h3" ? 11.5 :
       block.kind === "code" ? 8.8 : 10.8;
-    const lh = block.kind === "h1" ? 28 : block.kind === "code" ? 12.5 : size + 5;
+    const lh = block.kind === "label" ? 27 : block.kind === "h1" ? 28 : block.kind === "code" ? 12.5 : size + 5;
     const indent = block.kind === "item" ? 20 : block.kind === "code" ? 10 : 0;
-    const before = block.kind === "h2" ? 14 : block.kind === "h3" ? 5 : 0;
-    const after = block.kind === "item" ? 4 : block.kind === "code" ? 10 : 7;
-    const lines = wrap(block.text, font, size, width - indent - (block.kind === "code" ? 10 : 0));
+    const before = block.kind === "label" ? 5 : block.kind === "h2" ? 14 : block.kind === "h3" ? 5 : 0;
+    const after = block.kind === "label" ? 10 : block.kind === "item" ? 4 : block.kind === "code" ? 10 : 7;
+    const lines = wrap(block.text, font, size, width - indent - (block.kind === "code" ? 10 : block.kind === "label" ? 20 : 0));
 
-    const needed = before + lh * (block.kind.startsWith("h") ? lines.length + 2 : Math.min(lines.length, 3));
+    const needed = before + lh * (block.kind.startsWith("h") || block.kind === "label" ? lines.length + 2 : Math.min(lines.length, 3));
     if (y - needed < 55 && y < H - 62) newPage();
     y -= before;
 
@@ -136,8 +147,11 @@ export async function reportToPdf(blocks: ReportBlock[]): Promise<Uint8Array> {
       if (block.kind === "code") {
         page.drawRectangle({ x: M, y: y - 3.5, width, height: lh, color: rgb(0.95, 0.96, 0.96) });
       }
+      if (block.kind === "label") {
+        page.drawRectangle({ x: M, y: y - 8, width, height: lh, color: rgb(0.89, 0.95, 0.92) });
+      }
       if (block.kind === "item" && i === 0) await draw(block.marker, M, regular, size, muted);
-      await draw(lines[i], M + indent, font, size, block.kind === "h2" ? green : ink);
+      await draw(lines[i], M + indent + (block.kind === "label" ? 10 : 0), font, size, block.kind === "h2" || block.kind === "label" ? green : ink);
       y -= lh;
     }
     y -= after;

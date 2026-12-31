@@ -5,6 +5,7 @@ import { useState } from "react";
 import { buildChecklist, checklistScore } from "@/lib/report";
 import type { HuntSession } from "@/lib/types";
 import { ReportDownload } from "./ReportDownload";
+import { ReportDraftPreview } from "./ReportDraftPreview";
 import { findingEvidence } from "@/lib/evidence-report";
 
 type Props = {
@@ -95,15 +96,10 @@ export function EvidencePanel({ session, onExport, onDraftReport }: Props) {
           <div className="hd-stack">
             <div className="hd-chips">
               <button className="hd-btn hd-btn-primary" type="button" onClick={onExport}>
-                Export markdown
-              </button>
-              <button className="hd-btn" type="button" onClick={onDraftReport}>
-                Refresh draft
+                Salin laporan lengkap dengan label
               </button>
             </div>
-            <pre className="hd-pre" style={{ padding: 0 }}>
-              {session.reportMarkdown}
-            </pre>
+            <ReportDraftPreview markdown={session.reportMarkdown} session={session} />
           </div>
         ) : (
           <div className="hd-empty">

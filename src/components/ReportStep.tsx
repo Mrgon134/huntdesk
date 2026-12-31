@@ -7,6 +7,7 @@ import { buildChecklist, checklistScore } from "@/lib/report";
 import { triagePreview } from "@/lib/triage";
 import type { HuntSession } from "@/lib/types";
 import { LottieMark } from "./LottieMark";
+import { ReportDraftPreview } from "./ReportDraftPreview";
 import { ProgressRing } from "./ProgressRing";
 
 type Props = {
@@ -112,7 +113,7 @@ export function ReportStep({
           </div>
 
           {session.reportMarkdown ? (
-            <pre className="hd-pre hd-card">{session.reportMarkdown}</pre>
+            <ReportDraftPreview markdown={session.reportMarkdown} session={session} />
           ) : (
             <p className="hd-help">Draft the report from the selected finding.</p>
           )}
@@ -159,7 +160,7 @@ export function ReportStep({
             Air-gap pack
           </button>
           <button className="hd-btn hd-btn-primary" type="button" onClick={onCopy} disabled={!ready}>
-            Copy report
+            Salin laporan lengkap dengan label
           </button>
           <button className="hd-btn" type="button" onClick={onOpenSubmit} disabled={!ready}>
             Open submit page
