@@ -3,6 +3,9 @@
   "version": "0.2.0",
   "private": true,
   "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "bin": {
     "huntdesk": "./bin/huntdesk.mjs"
   },
