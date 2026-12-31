@@ -1,19 +1,33 @@
 {
   "name": "huntdesk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
+  "bin": {
+    "huntdesk": "./bin/huntdesk.mjs"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "open": "node bin/huntdesk.mjs serve",
+    "huntdesk": "node bin/huntdesk.mjs",
     "lint": "eslint"
   },
   "dependencies": {
+    "@number-flow/react": "^0.6.2",
+    "lottie-react": "^3.1.2",
     "lucide-react": "^1.97.0",
+    "motion": "^15.0.4",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-sanitize": "^6.0.0",
+    "remark-breaks": "^4.0.0",
+    "remark-gfm": "^4.0.1",
+    "sonner": "^2.0.8",
+    "vaul": "^1.1.2"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -23,6 +37,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.18",
     "typescript": "^5"
   }
 }

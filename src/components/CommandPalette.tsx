@@ -19,20 +19,25 @@ export function CommandPalette({ open, actions, onClose }: Props) {
   const [active, setActive] = useState(0);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().toLowerCase().replace(/^\//, "");
     if (!q) return actions;
-    return actions.filter((action) => action.label.toLowerCase().includes(q));
+    return actions.filter((action) => action.label.toLowerCase().includes(q) || action.id.includes(q));
   }, [actions, query]);
 
   if (!open) return null;
 
   return (
     <div className="hd-overlay" onClick={onClose} role="presentation">
-      <div className="hd-palette" onClick={(event) => event.stopPropagation()} role="dialog" aria-label="Command palette">
+      <div
+        className="hd-palette hd-glass"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-label="Command palette"
+      >
         <input
           autoFocus
           value={query}
-          placeholder="Search commands"
+          placeholder="Search commands or type /scan"
           onChange={(event) => {
             setQuery(event.target.value);
             setActive(0);

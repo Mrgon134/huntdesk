@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import type { ChatMessage, TimelineStep } from "@/lib/types";
+import { MarkdownBody } from "./MarkdownBody";
+import { VikeyLink } from "./VikeyLink";
 
 type Props = {
   messages: ChatMessage[];
@@ -46,6 +48,7 @@ export function ChatPanel({
   }, [messages, draft, timeline]);
 
   const empty = messages.length === 0 && !draft;
+  const stopCommand = ["stop", "panic", "berhenti"].includes(composer.trim().toLowerCase());
 
   return (
     <section className="hd-panel" data-panel="chat">
@@ -57,9 +60,12 @@ export function ChatPanel({
       {!hasKey ? (
         <div className="hd-banner">
           <span>No API key yet. Practice Lab still runs with mocked replies.</span>
-          <button className="hd-btn" type="button" onClick={onOpenSettings}>
-            Add Vikey key
-          </button>
+          <span className="hd-chips">
+            <button className="hd-btn" type="button" onClick={onOpenSettings}>
+              Add Vikey key
+            </button>
+            <VikeyLink />
+          </span>
         </div>
       ) : null}
 
@@ -78,6 +84,7 @@ export function ChatPanel({
               <button className="hd-btn" type="button" onClick={onOpenSettings}>
                 Provider setup
               </button>
+              {!hasKey ? <VikeyLink /> : null}
             </div>
           </div>
         ) : (
@@ -88,13 +95,17 @@ export function ChatPanel({
                 className={`hd-msg ${message.role === "user" ? "hd-msg-user" : ""}`}
               >
                 <div className="hd-msg-role">{message.role === "user" ? "You" : "Agent"}</div>
-                <div className="hd-msg-body">{message.content}</div>
+                <div className="hd-msg-body">
+                  <MarkdownBody text={message.content} />
+                </div>
               </article>
             ))}
             {draft ? (
               <article className="hd-msg">
                 <div className="hd-msg-role">Agent</div>
-                <div className="hd-msg-body">{draft}</div>
+                <div className="hd-msg-body">
+                  <MarkdownBody text={draft} />
+                </div>
               </article>
             ) : null}
             <div ref={endRef} />
@@ -108,8 +119,12 @@ export function ChatPanel({
             <div className="hd-step" key={step.id}>
               <span className={`hd-dot hd-dot-${step.status === "info" ? "running" : step.status}`} />
               <div>
-                <div className="hd-step-title">{step.title}</div>
-                <div className="hd-step-detail">{step.detail}</div>
+                <div className="hd-step-title">
+                  <MarkdownBody text={step.title} />
+                </div>
+                <div className="hd-step-detail">
+                  <MarkdownBody text={step.detail} />
+                </div>
               </div>
             </div>
           ))}
@@ -142,7 +157,7 @@ export function ChatPanel({
           <textarea
             className="hd-textarea"
             value={composer}
-            placeholder="Ask about an in-scope host, or start Practice Lab"
+            placeholder={busy ? "Type stop to halt" : "Ask about an in-scope host, or start Practice Lab"}
             onChange={(event) => onComposer(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
@@ -150,10 +165,9 @@ export function ChatPanel({
                 onSend();
               }
             }}
-            disabled={busy}
           />
-          <button className="hd-btn hd-btn-primary" type="submit" disabled={busy || !composer.trim()}>
-            Send
+          <button className="hd-btn hd-btn-primary" type="submit" disabled={!composer.trim() || (busy && !stopCommand)}>
+            {busy && stopCommand ? "Stop" : "Send"}
           </button>
         </div>
       </form>

@@ -1,0 +1,11 @@
+{
+  "id": "idor-numeric",
+  "name": "Numeric object ID hint",
+  "version": 1,
+  "description": "Flags in-scope URLs that contain a numeric object id, a common IDOR pattern.",
+  "match": {
+    "urlPattern": "/[0-9]{2,}",
+    "bugTypes": ["idor", "other"]
+  },
+  "advice": "If two accounts can swap a numeric id and read each other's records, write an IDOR finding. Stay inside scope."
+}

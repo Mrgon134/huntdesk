@@ -13,14 +13,67 @@ export type ProviderSettings = {
   baseUrl: string;
   model: string;
   models: string[];
+  manualModels: string[];
   customBaseUrl: boolean;
 };
+
+export type PlatformId =
+  | "hackerone"
+  | "bugcrowd"
+  | "intigriti"
+  | "yeswehack"
+  | "synack"
+  | "hackenproof"
+  | "immunefi"
+  | "openbugbounty"
+  | "vdp"
+  | "manual"
+  | "practice";
+
+export type HuntStep = "program" | "scan" | "findings" | "report";
 
 export type ProgramScope = {
   name: string;
   inScope: string;
   outOfScope: string;
   isPracticeLab: boolean;
+};
+
+export type BountyRange = {
+  min?: number;
+  max?: number;
+  currency: string;
+};
+
+export type Reputation = {
+  source: "live" | "sample" | "unknown";
+  responseHours?: number;
+  averageBounty?: number;
+  reports?: number;
+  note: string;
+};
+
+export type ScopeDiff = {
+  added: string[];
+  removed: string[];
+  checkedAt: number;
+};
+
+export type ProgramRecord = {
+  id: string;
+  name: string;
+  platform: PlatformId;
+  handle?: string;
+  url?: string;
+  submitUrl?: string;
+  rules?: string;
+  bounty?: BountyRange;
+  reputation: Reputation;
+  importedAt: number;
+  previousInScope?: string;
+  previousOutOfScope?: string;
+  scopeDiff?: ScopeDiff;
+  fallback?: string;
 };
 
 export type ChatRole = "user" | "assistant";
@@ -56,6 +109,19 @@ export type EvidenceItem = {
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 
+export type BugType =
+  | "xss"
+  | "idor"
+  | "ssrf"
+  | "sqli"
+  | "auth-bypass"
+  | "csrf"
+  | "open-redirect"
+  | "info-disclosure"
+  | "business-logic"
+  | "misconfig"
+  | "other";
+
 export type Finding = {
   id: string;
   title: string;
@@ -65,15 +131,85 @@ export type Finding = {
   impact: string;
   remediation: string;
   createdAt: number;
+  bugType?: BugType;
+  asset?: string;
+  poc?: string;
+  cvssVector?: string;
+  cvssScore?: number;
+  businessImpact?: string;
+  references?: string;
+  layman?: string;
+  duplicateHint?: string;
+};
+
+export type ScanMode = "safe" | "deep";
+
+export type ScanEvent = {
+  id: string;
+  title: string;
+  detail: string;
+  status: TimelineStatus;
+};
+
+export type AuthorizationAck = {
+  accepted: boolean;
+  at: number;
+  programId: string;
+};
+
+export type Submission = {
+  id: string;
+  findingId: string;
+  title: string;
+  status: "draft" | "submitted" | "triaged" | "accepted" | "paid" | "duplicate" | "closed";
+  bounty?: number;
+  updatedAt: number;
+};
+
+export type KnowledgeNote = {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: number;
+};
+
+export type ReportPrefs = {
+  voice: "formal" | "casual";
+  aiAssisted: boolean;
+};
+
+export type HuntBriefState = {
+  source: string;
+  endpoints: string[];
+  patterns: string[];
+  payloads: string[];
+  checklist: string[];
 };
 
 export type HuntSession = {
   program: ProgramScope;
+  record: ProgramRecord | null;
+  step: HuntStep;
+  advanced: boolean;
   messages: ChatMessage[];
   timeline: TimelineStep[];
   evidence: EvidenceItem[];
   findings: Finding[];
   reportMarkdown: string;
+  selectedFindingId: string | null;
+  scanMode: ScanMode;
+  scanRateMs: number;
+  authorization: AuthorizationAck | null;
+  submissions: Submission[];
+  knowledge: KnowledgeNote[];
+  openApiEndpoints: string[];
+  reportPrefs: ReportPrefs;
+  privacyMode: boolean;
+  reconNotes: string[];
+  huntBrief: HuntBriefState | null;
+  scopeNotice: string;
+  pluginNotes: string[];
+  sandboxNote: string;
 };
 
 export type ScopeVerdict = {
@@ -86,4 +222,38 @@ export type ChecklistItem = {
   id: string;
   label: string;
   done: boolean;
+};
+
+export type LookupResult = {
+  ok: boolean;
+  program?: ProgramRecord;
+  scope?: ProgramScope;
+  error?: string;
+  fallback?: string;
+  discoveredHosts?: string[];
+  passiveNotes?: string[];
+};
+
+export type FreshProgram = {
+  id: string;
+  name: string;
+  platform: PlatformId;
+  url: string;
+  handle?: string;
+  bountyMin?: number;
+  bountyMax?: number;
+  currency?: string;
+  responseHours?: number;
+  launchedAt?: string;
+  updatedAt?: string;
+  freshnessDays?: number;
+  score: number;
+  source: string;
+};
+
+export type DiscoverResult = {
+  ok: boolean;
+  programs: FreshProgram[];
+  sources: Array<{ name: string; ok: boolean; note: string }>;
+  error?: string;
 };

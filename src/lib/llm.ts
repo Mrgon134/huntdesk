@@ -63,7 +63,6 @@ export async function fetchModels(settings: ProviderSettings): Promise<string[]>
       const ids = (payload.data ?? [])
         .map((item) => item.id)
         .filter((id): id is string => Boolean(id));
-      if (ids.length === 0) throw new Error("The provider returned no models for this key.");
       return ids;
     }
 
@@ -76,7 +75,6 @@ export async function fetchModels(settings: ProviderSettings): Promise<string[]>
       .map((item) => item.id)
       .filter((id): id is string => Boolean(id))
       .sort((a, b) => a.localeCompare(b));
-    if (ids.length === 0) throw new Error("The provider returned no models for this key.");
     return ids;
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Key salah")) throw error;

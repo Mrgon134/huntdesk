@@ -1,11 +1,13 @@
 import { PRODUCT_STORAGE_PREFIX } from "./product";
 import { DEFAULT_SETTINGS } from "./providers";
-import type { HuntSession, ProviderSettings, ThemePreference } from "./types";
 import { emptyHuntSession } from "./practice-lab";
+import type { HuntSession, ProviderSettings, ThemePreference } from "./types";
 
 const SETTINGS_KEY = `${PRODUCT_STORAGE_PREFIX}.settings.v1`;
-const HUNT_KEY = `${PRODUCT_STORAGE_PREFIX}.hunt.v1`;
+const HUNT_KEY = `${PRODUCT_STORAGE_PREFIX}.hunt.v2`;
 const THEME_KEY = `${PRODUCT_STORAGE_PREFIX}.theme.v1`;
+const PLATFORM_TOKENS_KEY = `${PRODUCT_STORAGE_PREFIX}.platform-tokens.v1`;
+const TREG_KEY = `${PRODUCT_STORAGE_PREFIX}.treg.v1`;
 
 function canUseStorage(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -22,6 +24,9 @@ export function loadSettings(): ProviderSettings {
       ...parsed,
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
       models: Array.isArray(parsed.models) ? parsed.models.filter((item) => typeof item === "string") : [],
+      manualModels: Array.isArray(parsed.manualModels)
+        ? parsed.manualModels.filter((item) => typeof item === "string")
+        : [],
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -30,23 +35,26 @@ export function loadSettings(): ProviderSettings {
 
 export function saveSettings(settings: ProviderSettings): void {
   if (!canUseStorage()) return;
-  const safe: ProviderSettings = {
-    provider: settings.provider,
-    apiKey: settings.apiKey,
-    baseUrl: settings.baseUrl,
-    model: settings.model,
-    models: settings.models,
-    customBaseUrl: settings.customBaseUrl,
-  };
-  window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(safe));
+  window.localStorage.setItem(
+    SETTINGS_KEY,
+    JSON.stringify({
+      provider: settings.provider,
+      apiKey: settings.apiKey,
+      baseUrl: settings.baseUrl,
+      model: settings.model,
+      models: settings.models,
+      manualModels: settings.manualModels ?? [],
+      customBaseUrl: settings.customBaseUrl,
+    }),
+  );
 }
 
 export function loadHuntSession(): HuntSession {
   if (!canUseStorage()) return emptyHuntSession();
   try {
-    const raw = window.localStorage.getItem(HUNT_KEY);
+    const raw = window.localStorage.getItem(HUNT_KEY) ?? window.localStorage.getItem(`${PRODUCT_STORAGE_PREFIX}.hunt.v1`);
     if (!raw) return emptyHuntSession();
-    const parsed = JSON.parse(raw) as HuntSession;
+    const parsed = JSON.parse(raw) as Partial<HuntSession>;
     if (!parsed || typeof parsed !== "object" || !parsed.program) {
       return emptyHuntSession();
     }
@@ -57,6 +65,18 @@ export function loadHuntSession(): HuntSession {
       timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
       evidence: Array.isArray(parsed.evidence) ? parsed.evidence : [],
       findings: Array.isArray(parsed.findings) ? parsed.findings : [],
+      submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+      knowledge: Array.isArray(parsed.knowledge) ? parsed.knowledge : [],
+      openApiEndpoints: Array.isArray(parsed.openApiEndpoints) ? parsed.openApiEndpoints : [],
+      reconNotes: Array.isArray(parsed.reconNotes) ? parsed.reconNotes.filter((item) => typeof item === "string") : [],
+      pluginNotes: Array.isArray(parsed.pluginNotes) ? parsed.pluginNotes.filter((item) => typeof item === "string") : [],
+      huntBrief: parsed.huntBrief && typeof parsed.huntBrief === "object" ? parsed.huntBrief : null,
+      scopeNotice: typeof parsed.scopeNotice === "string" ? parsed.scopeNotice : "",
+      sandboxNote: typeof parsed.sandboxNote === "string" ? parsed.sandboxNote : "",
+      reportPrefs: {
+        voice: parsed.reportPrefs?.voice === "casual" ? "casual" : "formal",
+        aiAssisted: Boolean(parsed.reportPrefs?.aiAssisted),
+      },
     };
   } catch {
     return emptyHuntSession();
@@ -80,7 +100,39 @@ export function saveTheme(theme: ThemePreference): void {
   window.localStorage.setItem(THEME_KEY, theme);
 }
 
-export function clearApiKey(): void {
-  const current = loadSettings();
-  saveSettings({ ...current, apiKey: "", models: [], model: "" });
+export function loadPlatformToken(platform: string): string {
+  if (!canUseStorage()) return "";
+  try {
+    const raw = window.localStorage.getItem(PLATFORM_TOKENS_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return typeof parsed[platform] === "string" ? parsed[platform] : "";
+  } catch {
+    return "";
+  }
+}
+
+export function savePlatformToken(platform: string, token: string): void {
+  if (!canUseStorage()) return;
+  let parsed: Record<string, string> = {};
+  try {
+    parsed = JSON.parse(window.localStorage.getItem(PLATFORM_TOKENS_KEY) || "{}") as Record<string, string>;
+  } catch {
+    parsed = {};
+  }
+  if (token.trim()) parsed[platform] = token.trim();
+  else delete parsed[platform];
+  window.localStorage.setItem(PLATFORM_TOKENS_KEY, JSON.stringify(parsed));
+}
+
+export function loadTregKey(): string {
+  if (!canUseStorage()) return "";
+  return window.localStorage.getItem(TREG_KEY) ?? "";
+}
+
+export function saveTregKey(key: string): void {
+  if (!canUseStorage()) return;
+  const trimmed = key.trim();
+  if (trimmed) window.localStorage.setItem(TREG_KEY, trimmed);
+  else window.localStorage.removeItem(TREG_KEY);
 }

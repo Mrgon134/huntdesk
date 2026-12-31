@@ -52,8 +52,34 @@ export const DEFAULT_SETTINGS: ProviderSettings = {
   baseUrl: "https://api.vikey.ai/v1",
   model: "",
   models: [],
+  manualModels: [],
   customBaseUrl: false,
 };
+
+export const VIKEY_UNCENSORED_DEFAULT = "vikey/deepseek-v4.1-flash-1017-uncensored";
+
+export const VIKEY_UNCENSORED_MODELS = [
+  {
+    id: "vikey/deepseek-v4.1-flash-1017-uncensored",
+    label: "DeepSeek Flash terbaru · latest",
+  },
+  {
+    id: "vikey/deepseek-v4.1-flash-uncensored",
+    label: "DeepSeek Flash",
+  },
+  {
+    id: "vikey/glm-5.3-flash-uncensored",
+    label: "GLM Flash",
+  },
+] as const;
+
+export function isUncensoredModel(id: string): boolean {
+  return VIKEY_UNCENSORED_MODELS.some((item) => item.id === id);
+}
+
+export function combinedModels(settings: ProviderSettings): string[] {
+  return [...new Set([...(settings.models ?? []), ...(settings.manualModels ?? [])].filter(Boolean))];
+}
 
 export function presetFor(id: ProviderId): ProviderPreset {
   return PROVIDER_PRESETS.find((item) => item.id === id) ?? PROVIDER_PRESETS[0];

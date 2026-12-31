@@ -1,0 +1,10 @@
+{
+  "id": "jwt-leak",
+  "name": "JWT in evidence",
+  "version": 1,
+  "description": "Looks for JWT-shaped tokens in stored request or response evidence.",
+  "match": {
+    "evidencePattern": "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"
+  },
+  "advice": "A JWT in a response or URL can leak a session. Confirm it is in scope, then note where it appeared. Do not reuse someone else's token."
+}

@@ -1,3 +1,4 @@
+import { makeRecord, sampleReputation } from "./program";
 import type { HuntSession, ProgramScope } from "./types";
 
 export const PRACTICE_LAB_HOST = "notes.northwind.lab";
@@ -73,11 +74,28 @@ export function emptyProgram(): ProgramScope {
 export function emptyHuntSession(): HuntSession {
   return {
     program: emptyProgram(),
+    record: null,
+    step: "program",
+    advanced: false,
     messages: [],
     timeline: [],
     evidence: [],
     findings: [],
     reportMarkdown: "",
+    selectedFindingId: null,
+    scanMode: "safe",
+    scanRateMs: 800,
+    authorization: null,
+    submissions: [],
+    knowledge: [],
+    openApiEndpoints: [],
+    reportPrefs: { voice: "formal", aiAssisted: false },
+    privacyMode: true,
+    reconNotes: [],
+    huntBrief: null,
+    scopeNotice: "",
+    pluginNotes: [],
+    sandboxNote: "",
   };
 }
 
@@ -85,13 +103,21 @@ export function practiceLabSession(): HuntSession {
   return {
     ...emptyHuntSession(),
     program: { ...PRACTICE_LAB_PROGRAM },
+    record: makeRecord({
+      name: PRACTICE_LAB_PROGRAM.name,
+      platform: "practice",
+      handle: "northwind-notes",
+      url: "https://notes.northwind.lab",
+      submitUrl: undefined,
+      rules: PRACTICE_LAB_BRIEF,
+      bounty: { min: 100, max: 1500, currency: "USD" },
+      reputation: sampleReputation(),
+    }),
+    step: "scan",
   };
 }
 
 export function isPracticeLabHost(urlOrHost: string): boolean {
   const value = urlOrHost.toLowerCase();
-  return (
-    value.includes(PRACTICE_LAB_HOST) ||
-    value.includes(PRACTICE_LAB_API_HOST)
-  );
+  return value.includes(PRACTICE_LAB_HOST) || value.includes(PRACTICE_LAB_API_HOST);
 }

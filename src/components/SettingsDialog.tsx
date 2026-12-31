@@ -2,8 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { fetchModels } from "@/lib/llm";
-import { PROVIDER_PRESETS, presetFor } from "@/lib/providers";
+import {
+  PROVIDER_PRESETS,
+  VIKEY_UNCENSORED_DEFAULT,
+  VIKEY_UNCENSORED_MODELS,
+  combinedModels,
+  isUncensoredModel,
+  presetFor,
+} from "@/lib/providers";
+import { loadTregKey, saveTregKey } from "@/lib/storage";
 import type { ProviderId, ProviderSettings } from "@/lib/types";
+import { VikeyLink } from "./VikeyLink";
 
 type Props = {
   open: boolean;
@@ -17,11 +26,22 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [manualId, setManualId] = useState("");
+  const [showVersions, setShowVersions] = useState(false);
+  const [tregKey, setTregKey] = useState(loadTregKey);
+  const [tregStatus, setTregStatus] = useState("");
 
   const showAdvanced = draft.customBaseUrl || draft.provider === "custom";
   const preset = useMemo(() => presetFor(draft.provider), [draft.provider]);
+  const pickerModels = combinedModels(draft).filter((id) => !isUncensoredModel(id));
+  const uncensored = draft.provider === "vikey" && isUncensoredModel(draft.model);
 
   if (!open) return null;
+
+  function persist(next: ProviderSettings) {
+    setDraft(next);
+    onSave(next);
+  }
 
   function pickProvider(id: ProviderId) {
     const next = presetFor(id);
@@ -37,22 +57,48 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
     setStatus("");
   }
 
+  function pickNormal() {
+    const fallback = pickerModels[0] ?? draft.models.find((id) => !isUncensoredModel(id)) ?? "";
+    persist({ ...draft, model: fallback });
+  }
+
+  function pickUncensored(id = VIKEY_UNCENSORED_DEFAULT) {
+    const manualModels = [...new Set([...(draft.manualModels ?? []), id])];
+    persist({ ...draft, model: id, manualModels });
+  }
+
+  function addManualModel() {
+    const id = manualId.trim();
+    if (!id) return;
+    const manualModels = [...new Set([...(draft.manualModels ?? []), id])];
+    persist({ ...draft, manualModels, model: id });
+    setManualId("");
+    setStatus("Model added. You can close this window.");
+  }
+
   async function saveAndLoad() {
     setBusy(true);
     setError("");
     setStatus("Checking the key…");
     try {
       const models = await fetchModels(draft);
-      const next = {
-        ...draft,
-        models,
-        model: models.includes(draft.model) ? draft.model : models[0] ?? "",
-      };
-      setDraft(next);
-      onSave(next);
-      setStatus(`${models.length} models loaded. Pick one, then close.`);
+      const keepUncensored = draft.provider === "vikey" && isUncensoredModel(draft.model);
+      const nextModel = keepUncensored
+        ? draft.model
+        : models.includes(draft.model)
+          ? draft.model
+          : models[0] ?? draft.model;
+      const next = { ...draft, models, model: nextModel };
+      persist(next);
+      setStatus(
+        models.length
+          ? "Key saved. Pick Normal or Uncensored, then close."
+          : "Key saved. If the list is empty, use Uncensored or Advanced.",
+      );
     } catch (err) {
-      setStatus("");
+      const next = { ...draft };
+      persist(next);
+      setStatus("Key saved on this device. You can still pick Uncensored.");
       setError(err instanceof Error ? err.message : "Key salah atau saldo habis.");
     } finally {
       setBusy(false);
@@ -62,7 +108,7 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
   return (
     <div className="hd-overlay" onClick={onClose} role="presentation">
       <div
-        className="hd-dialog"
+        className="hd-dialog hd-glass"
         role="dialog"
         aria-labelledby="settings-title"
         onClick={(event) => event.stopPropagation()}
@@ -95,6 +141,7 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
           </div>
 
           <p className="hd-help">{preset.hint}</p>
+          {draft.provider === "vikey" ? <VikeyLink /> : null}
 
           <label className="hd-label">
             API key / Kunci API
@@ -109,6 +156,89 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
             />
           </label>
 
+          {draft.provider === "vikey" ? (
+            <div className="hd-stack">
+              <div className="hd-kicker">Gaya jawaban · Reply style</div>
+              <div className="hd-segment" role="radiogroup" aria-label="Reply style">
+                <button
+                  className="hd-segment-btn"
+                  type="button"
+                  role="radio"
+                  aria-checked={!uncensored}
+                  data-active={!uncensored}
+                  onClick={pickNormal}
+                >
+                  Normal
+                </button>
+                <button
+                  className="hd-segment-btn"
+                  type="button"
+                  role="radio"
+                  aria-checked={uncensored}
+                  data-active={uncensored}
+                  onClick={() => pickUncensored()}
+                >
+                  Uncensored
+                </button>
+              </div>
+              <p className="hd-help">
+                {uncensored
+                  ? "Uncensored (jarang nolak / fewer refusals). HuntDesk sets the model for you."
+                  : "Normal is the default. Uncensored (jarang nolak / fewer refusals) is optional."}
+              </p>
+              {uncensored ? (
+                <div className="hd-stack">
+                  <button className="hd-btn hd-btn-ghost" type="button" onClick={() => setShowVersions((value) => !value)}>
+                    {showVersions ? "Hide versions" : "Choose version"}
+                  </button>
+                  {showVersions
+                    ? VIKEY_UNCENSORED_MODELS.map((item) => (
+                        <button
+                          key={item.id}
+                          className="hd-chip"
+                          type="button"
+                          data-active={draft.model === item.id}
+                          onClick={() => pickUncensored(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))
+                    : null}
+                </div>
+              ) : pickerModels.length > 0 ? (
+                <label className="hd-label">
+                  Model
+                  <select
+                    className="hd-select"
+                    value={pickerModels.includes(draft.model) ? draft.model : pickerModels[0]}
+                    onChange={(event) => persist({ ...draft, model: event.target.value })}
+                  >
+                    {pickerModels.map((model) => (
+                      <option key={model} value={model}>
+                        {model}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </div>
+          ) : pickerModels.length > 0 || draft.models.length > 0 ? (
+            <label className="hd-label">
+              Model
+              <select
+                className="hd-select"
+                value={draft.model}
+                onChange={(event) => persist({ ...draft, model: event.target.value })}
+              >
+                {combinedModels(draft).map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
           <label className="hd-label" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <input
               type="checkbox"
@@ -117,49 +247,90 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
                 setDraft({
                   ...draft,
                   customBaseUrl: event.target.checked,
-                  provider: event.target.checked && draft.provider !== "custom" ? draft.provider : draft.provider,
                 })
               }
             />
-            Advanced: custom base URL
+            Advanced: custom base URL and model id
           </label>
 
           {showAdvanced ? (
-            <label className="hd-label">
-              Base URL
-              <input
-                className="hd-input"
-                value={draft.baseUrl}
-                placeholder="https://api.vikey.ai/v1"
-                onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
-              />
-            </label>
+            <>
+              <label className="hd-label">
+                Base URL
+                <input
+                  className="hd-input"
+                  value={draft.baseUrl}
+                  placeholder="https://api.vikey.ai/v1"
+                  onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
+                />
+              </label>
+              <label className="hd-label">
+                Add model by ID
+                <input
+                  className="hd-input"
+                  value={manualId}
+                  placeholder="provider/model-id"
+                  onChange={(event) => setManualId(event.target.value)}
+                />
+              </label>
+              <button className="hd-btn" type="button" onClick={addManualModel}>
+                Add model
+              </button>
+            </>
           ) : (
             <p className="hd-help">
               Base URL: <span style={{ fontFamily: "var(--font-jetbrains), monospace" }}>{draft.baseUrl || "—"}</span>
             </p>
           )}
 
-          {draft.models.length > 0 ? (
+          <div className="hd-stack">
+            <div className="hd-kicker">Treg (OSINT recon) · optional</div>
+            <p className="hd-help">
+              Optional. Paste a Treg key if you want extra passive recon during Fresh bug. HuntDesk
+              still works without it, using security.txt, DNS, and public host search. The key stays
+              in this browser and is never logged. Get a key at{" "}
+              <a href="https://treg.to" target="_blank" rel="noopener">
+                treg.to
+              </a>
+              .
+            </p>
             <label className="hd-label">
-              Model
-              <select
-                className="hd-select"
-                value={draft.model}
-                onChange={(event) => {
-                  const next = { ...draft, model: event.target.value };
-                  setDraft(next);
-                  onSave(next);
+              Treg API key / Kunci Treg
+              <input
+                className="hd-input"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={tregKey}
+                placeholder="Optional — leave blank to skip"
+                onChange={(event) => setTregKey(event.target.value)}
+              />
+            </label>
+            <div className="hd-chips">
+              <button
+                className="hd-btn"
+                type="button"
+                onClick={() => {
+                  saveTregKey(tregKey);
+                  setTregStatus(tregKey.trim() ? "Treg key saved on this device." : "Treg stays off.");
                 }}
               >
-                {draft.models.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
+                Save Treg key
+              </button>
+              <button
+                className="hd-btn"
+                type="button"
+                onClick={() => {
+                  setTregKey("");
+                  saveTregKey("");
+                  setTregStatus("Treg key removed from this device.");
+                }}
+              >
+                Remove Treg key
+              </button>
+            </div>
+            {tregStatus ? <p className="hd-help">{tregStatus}</p> : null}
+          </div>
 
           {error ? <p className="hd-error">{error}</p> : null}
           {status ? <p className="hd-help">{status}</p> : null}
@@ -172,9 +343,8 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
               className="hd-btn"
               type="button"
               onClick={() => {
-                const cleared = { ...draft, apiKey: "", models: [], model: "" };
-                setDraft(cleared);
-                onSave(cleared);
+                const cleared = { ...draft, apiKey: "", models: [], manualModels: [], model: "" };
+                persist(cleared);
                 setStatus("Key removed from this device.");
               }}
             >

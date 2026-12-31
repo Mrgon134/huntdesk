@@ -44,11 +44,16 @@ function addAssistant(session: HuntSession, content: string): HuntSession {
   return { ...session, messages: [...session.messages, message] };
 }
 
-async function typeOut(sink: DemoSink, text: string): Promise<void> {
+function throwIfStopped(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException("Stopped.", "AbortError");
+}
+
+async function typeOut(sink: DemoSink, text: string, signal?: AbortSignal): Promise<void> {
   sink.setDraft("");
   const chunks = text.split(/(\s+)/);
   let built = "";
   for (const chunk of chunks) {
+    throwIfStopped(signal);
     built += chunk;
     sink.setDraft(built);
     await sleep(12);
@@ -198,7 +203,8 @@ You can ask me to explain the IDOR, refuse an out-of-scope host, or export the m
   sink.setDraft("");
 }
 
-export async function runDemoTurn(userText: string, sink: DemoSink): Promise<void> {
+export async function runDemoTurn(userText: string, sink: DemoSink, signal?: AbortSignal): Promise<void> {
+  throwIfStopped(signal);
   const session = sink.getSession();
   const blocked = mentionedOutOfScope(userText, session.program);
   if (blocked) {
@@ -308,7 +314,8 @@ export async function runDemoTurn(userText: string, sink: DemoSink): Promise<voi
     ? "This is demo mode, so replies are mocked until you add a key. Try: reproduce the XSS, explain the IDOR, draft the report, or ask about an out-of-scope host such as status.northwind.lab."
     : "Demo mode is on because no API key is saved. I can restate scope and keep you inside it. Add a Vikey key in Settings for live model replies, or start Practice Lab for a full mocked hunt.";
 
-  await typeOut(sink, reply);
+  await typeOut(sink, reply, signal);
+  throwIfStopped(signal);
   sink.setSession((current) => addAssistant(current, reply));
   sink.setDraft("");
 }

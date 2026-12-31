@@ -44,6 +44,7 @@ export async function runLiveTurn(options: {
   }));
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    if (signal?.aborted) throw new DOMException("Stopped.", "AbortError");
     let streamed = "";
     setDraft("");
     const result = await completeChat({
