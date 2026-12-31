@@ -230,8 +230,48 @@ export function reportToMarkdown(blocks: ReportBlock[]): string {
   return out + "\n";
 }
 
-export function reportFilename(f: Finding, ext: "md" | "pdf"): string {
-  const slug = str(f.title).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).replace(/-$/, "");
-  return "huntdesk-" + (slug || "report") + "." + ext;
+function fileSlug(value: unknown, max = 60): string {
+  return str(value).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+    .slice(0, max).replace(/-+$/g, "");
+}
+
+export function reportFilename(f: Finding, ext: "md" | "pdf", session: HuntSession | null = null): string {
+  const blocks = buildEvidenceReport(f, session);
+  const metadata = (prefix: string) => {
+    const block = blocks.find((b) => b.kind === "p" && b.text.startsWith(prefix));
+    const value = block ? block.text.slice(prefix.length) : "";
+    return value === UNKNOWN ? "" : value;
+  };
+  const program = metadata("Program: ");
+  const asset = metadata("Affected URL / endpoint: ");
+  let host = "";
+  try {
+    host = new URL(/^https?:\/\//i.test(asset) ? asset : "https://" + asset).hostname.replace(/^www\./, "");
+  } catch {
+    host = asset;
+  }
+  const target = fileSlug(program, 30) || fileSlug(host, 40) || "target";
+  const type = f.bugType && f.bugType !== "other" ? fileSlug(f.bugType) : "";
+  const severity = fileSlug(f.severity);
+  const stop = new Set([
+    "a", "an", "the", "on", "in", "at", "of", "to", "for", "and", "or", "with", "via",
+    "is", "are", "by", "from", "this", "that", "possible", "potential", "suspected",
+    ...target.split("-"),
+  ]);
+
+  const title = fileSlug(f.title, 200);
+  if (!title) {
+    const date = new Date(Number.isFinite(f.createdAt) ? f.createdAt : Date.now());
+    const timestamp = date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "z").toLowerCase();
+    const fallbackHost = fileSlug(host, 40) || target;
+    return "PoC-" + fallbackHost + "-" + timestamp + "." + ext;
+  }
+
+  const words = [...new Set([
+    ...type.split("-"),
+    ...title.split("-"),
+  ].filter((w) => w && !stop.has(w) && w !== severity))].slice(0, 7);
+  const detail = fileSlug(words.join("-"), 55) || type || "finding";
+  return ["PoC", target, detail, severity, ].filter(Boolean).join("-") + "." + ext;
 }

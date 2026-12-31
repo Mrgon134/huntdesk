@@ -30,12 +30,12 @@ export function ReportDownload({ finding }: { finding: Finding }) {
     try {
       const blocks = buildEvidenceReport(finding, session);
       if (format === "md") {
-        save(labelReportMarkdown(reportToMarkdown(blocks)), "text/markdown;charset=utf-8", reportFilename(finding, "md"));
+        save(labelReportMarkdown(reportToMarkdown(blocks)), "text/markdown;charset=utf-8", reportFilename(finding, "md", session));
       } else {
         setBusy(true);
         const { reportToPdf } = await import("@/lib/evidence-report-pdf");
         const bytes = await reportToPdf(blocks);
-        save(new Uint8Array(bytes).buffer, "application/pdf", reportFilename(finding, "pdf"));
+        save(new Uint8Array(bytes).buffer, "application/pdf", reportFilename(finding, "pdf", session));
       }
     } catch {
       setError(format === "pdf"
@@ -47,13 +47,13 @@ export function ReportDownload({ finding }: { finding: Finding }) {
   }
 
   return (
-    <div className="hd-report-download" role="group" aria-label={"Unduh laporan: " + finding.title}>
-      <span><Download size={13} aria-hidden="true" /> Download report</span>
+    <div className="hd-report-download" role="group" aria-label={"Download report: " + finding.title}>
+      <span><Download size={13} aria-hidden="true" /> Download Report</span>
       <button type="button" className="hd-btn hd-btn-xs" disabled={busy} onClick={() => void download("pdf")}>
-        <FileText size={12} aria-hidden="true" /> {busy ? "Bikin PDF…" : "Unduh PDF"}
+        <FileText size={12} aria-hidden="true" /> {busy ? "Generating PDF…" : "Download PDF"}
       </button>
       <button type="button" className="hd-btn hd-btn-xs" disabled={busy} onClick={() => void download("md")}>
-        Unduh .md
+        Download .md
       </button>
       {error ? <span className="hd-report-download-error" role="alert">{error}</span> : null}
     </div>
