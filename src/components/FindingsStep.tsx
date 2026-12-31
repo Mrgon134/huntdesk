@@ -7,6 +7,7 @@ import { LOTTIE_SUCCESS } from "@/lib/lottie";
 import { BUG_TEMPLATES } from "@/lib/templates";
 import type { Finding, HuntSession } from "@/lib/types";
 import { LottieMark } from "./LottieMark";
+import { ReportDownload } from "./ReportDownload";
 
 type Props = {
   session: HuntSession;
@@ -173,6 +174,7 @@ function FindingDetail({
           CVSS {finding.cvssScore ?? "—"} {finding.cvssVector ? `· ${finding.cvssVector}` : ""}
         </p>
         {finding.duplicateHint ? <p className="hd-help">{finding.duplicateHint}</p> : null}
+        <ReportDownload finding={finding} />
         <pre className="hd-pre">{finding.steps}</pre>
         <button className="hd-btn" type="button" onClick={onExplain}>
           Explain this finding

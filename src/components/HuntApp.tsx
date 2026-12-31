@@ -4,6 +4,7 @@ import { ChevronDown, Menu, Moon, Sparkles, Sun, Upload } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
+import { ReportSessionContext } from "./ReportDownload";
 import { runLiveTurn } from "@/lib/agent-loop";
 import { isFreshDiscoverCommand } from "@/lib/commands";
 import { createId } from "@/lib/ids";
@@ -1569,6 +1570,7 @@ export function HuntApp() {
       : "";
 
   return (
+    <ReportSessionContext.Provider value={session}>
     <div className="hd-app">
       <Toaster position="top-center" theme={resolvedTheme} />
       <input
@@ -1780,5 +1782,6 @@ export function HuntApp() {
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={actions} />
     </div>
+    </ReportSessionContext.Provider>
   );
 }

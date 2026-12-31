@@ -1,5 +1,7 @@
 "use client";
 
+import { ReportDownload } from "./ReportDownload";
+
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { VIKEY_SIGNUP_URL } from "@/lib/product";
@@ -71,6 +73,7 @@ function FindingCard({
           Draft report
         </button>
       </div>
+      <ReportDownload finding={finding} />
       {finding.poc ? (
         <details className="hd-details" style={{ marginTop: 8 }}>
           <summary>Request / response evidence</summary>
@@ -342,6 +345,12 @@ export function ChatPanel({
                       <article className="hd-chat-card">
                         <div className="hd-kicker">Report draft</div>
                         <MarkdownBody text={message.card.markdown} />
+                        {(() => {
+                          const card = message.card;
+                          if (card?.type !== "report") return null;
+                          const found = session.findings.find((f) => card.markdown.split("\n")[0] === "# " + f.title);
+                          return found ? <ReportDownload finding={found} /> : null;
+                        })()}
                         <div className="hd-chips" style={{ marginTop: 10 }}>
                           <button className="hd-btn hd-btn-primary" type="button" onClick={onCopyReport}>
                             Copy report

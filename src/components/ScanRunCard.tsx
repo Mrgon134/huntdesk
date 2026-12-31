@@ -24,6 +24,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { analyzeNextStep, formatWait, plainFinding, plainLeadAction } from "@/lib/post-scan";
 import type { Finding, OvernightDuration, RankedLead, ScanPhase, ScanRunData, ScanToolCallLog } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
+import { ReportDownload } from "./ReportDownload";
 
 const PHASES: Array<{ id: ScanPhase; label: string }> = [
   { id: "scope", label: "Scope" },
@@ -174,6 +175,7 @@ function VerdictFindingRow({
           ) : null}
         </div>
       ) : null}
+      <ReportDownload finding={finding} />
     </div>
   );
 }
@@ -592,6 +594,7 @@ export function ScanRunCard({
                   Write a report about this bug
                 </button>
               ) : null}
+            <ReportDownload finding={analysis.findings[0]} />
             </div>
           ) : null}
 

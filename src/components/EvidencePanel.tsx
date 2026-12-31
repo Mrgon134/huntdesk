@@ -4,6 +4,8 @@ import { Check, Circle } from "lucide-react";
 import { useState } from "react";
 import { buildChecklist, checklistScore } from "@/lib/report";
 import type { HuntSession } from "@/lib/types";
+import { ReportDownload } from "./ReportDownload";
+import { findingEvidence } from "@/lib/evidence-report";
 
 type Props = {
   session: HuntSession;
@@ -66,6 +68,13 @@ export function EvidencePanel({ session, onExport, onDraftReport }: Props) {
                   ))}
                 </div>
               </div>
+
+              {session.findings.filter((f) => findingEvidence(f, session).length > 0).map((f) => (
+                <article className="hd-card" key={"report-" + f.id}>
+                  <div className="hd-card-head">{f.title}</div>
+                  <div style={{ padding: 12 }}><ReportDownload finding={f} /></div>
+                </article>
+              ))}
 
               {session.evidence.map((item) => (
                 <article className="hd-card" key={item.id}>
