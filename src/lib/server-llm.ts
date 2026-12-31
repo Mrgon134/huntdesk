@@ -43,7 +43,7 @@ export async function callServerLlm(input: {
   maxTokens?: number;
   timeoutMs?: number;
 }): Promise<ServerLlmTurnResult> {
-  const { settings, messages, tools, temperature = 0.2, maxTokens = 1600, timeoutMs = 28_000 } = input;
+  const { settings, messages, tools, temperature = 0.2, maxTokens = 8192, timeoutMs = 28_000 } = input;
   if (!settings.apiKey?.trim() || !settings.baseUrl?.trim() || !settings.model?.trim()) {
     throw new Error("API key, base URL, and model are required.");
   }

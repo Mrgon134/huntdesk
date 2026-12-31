@@ -142,7 +142,7 @@ CRITICAL RULES:
         { role: "user", content: userPrompt },
       ],
       temperature: 0.1,
-      maxTokens: 1200,
+      maxTokens: 8192,
     });
     extracted = extractJsonObject<LlmExtractedScope>(llmRes.text);
   } catch (err) {

@@ -243,7 +243,7 @@ async function completeAnthropic(
     headers: anthropicHeaders(settings),
     body: JSON.stringify({
       model: settings.model,
-      max_tokens: 2048,
+      max_tokens: 16384,
       system: converted.system,
       messages: converted.messages,
       tools: anthropicTools,
@@ -328,6 +328,8 @@ export async function completeChat(options: {
         tool_choice: "auto",
         stream: true,
         temperature: 0.2,
+        // Reasoning models (e.g. DeepSeek 1214) think before answering; leave room for both.
+        max_tokens: 16384,
       },
       handlers,
       signal,

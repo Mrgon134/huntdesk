@@ -204,7 +204,7 @@ STRICT RULES:
             messages,
             tools: SERVER_SCAN_TOOL_SCHEMAS,
             temperature: 0.15,
-            maxTokens: 1500,
+            maxTokens: 8192,
             timeoutMs: Math.min(22_000, Math.max(8_000, remaining)),
           });
 
@@ -269,7 +269,7 @@ STRICT RULES:
                   },
                 ],
                 temperature: 0.15,
-                maxTokens: 1500,
+                maxTokens: 8192,
                 timeoutMs: 20_000,
               });
               finalText = analysisRes.text;
@@ -346,7 +346,7 @@ STRICT RULES:
                 },
               ],
               temperature: 0.15,
-              maxTokens: 1400,
+              maxTokens: 8192,
               timeoutMs: 14_000,
             });
             parsedReport = extractJsonObject<LlmFinalReport>(synthRes.text);
