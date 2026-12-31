@@ -87,6 +87,8 @@ export type ProgramRecord = {
 
 export type ScanPhase = "scope" | "recon" | "probing" | "analysis" | "report";
 
+export type ScanDepthMode = "standard" | "deep" | "overnight";
+
 export type ScanToolCallLog = {
   id: string;
   tool: string;
@@ -131,18 +133,75 @@ export type RankedLead = {
   nextStep: string;
 };
 
+export type ScanVerdict = {
+  status: "bugs_found" | "no_bug_confirmed";
+  bugCount: number;
+  headline: string;
+  summary: string;
+  reportWorthySummary: string;
+  notCovered: string[];
+};
+
+export type OvernightDuration = "1h" | "4h" | "8h" | "until_stopped";
+
+export type OvernightState = {
+  active: boolean;
+  duration: OvernightDuration;
+  startedAt: number;
+  endsAt: number | null;
+  passesCompleted: number;
+  stepsCompleted: number;
+  maxSteps: number;
+  wakeLockActive?: boolean;
+};
+
+export type MorningSummary = {
+  finishedAt: number;
+  elapsedMs: number;
+  passesCompleted: number;
+  stepsCompleted: number;
+  hostsCovered: string[];
+  findingsCount: number;
+  headline: string;
+  highlights: string[];
+  topLeads: RankedLead[];
+};
+
+export type SerializedAgentMessage =
+  | { role: "system" | "user"; content: string }
+  | {
+      role: "assistant";
+      content: string;
+      tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>;
+    }
+  | { role: "tool"; tool_call_id: string; content: string };
+
 export type ScanRunData = {
   runId: string;
   programName: string;
+  bountySummary?: string;
   phase: ScanPhase;
   completedPhases: ScanPhase[];
   status: "running" | "done" | "stopped" | "error";
+  mode?: ScanDepthMode;
+  passNumber?: number;
+  stepCount?: number;
+  isThinking?: boolean;
+  thinkingElapsedSec?: number;
+  thinkingPreview?: string;
+  canRetryStep?: boolean;
   reasoning: string[];
   toolCalls: ScanToolCallLog[];
+  findings?: Finding[];
+  verdict?: ScanVerdict;
   coverage?: CoverageSummary;
   rankedLeads?: RankedLead[];
   nextManualTests?: string[];
+  notCovered?: string[];
   summaryMarkdown?: string;
+  overnight?: OvernightState;
+  morningSummary?: MorningSummary;
+  history?: SerializedAgentMessage[];
   error?: string;
 };
 
@@ -231,6 +290,11 @@ export type Finding = {
   id: string;
   title: string;
   severity: Severity;
+  confidence?: "high" | "medium" | "low";
+  reportWorthy?: boolean;
+  reportWorthyReason?: string;
+  evidenceRequest?: string;
+  evidenceResponse?: string;
   summary: string;
   steps: string;
   impact: string;

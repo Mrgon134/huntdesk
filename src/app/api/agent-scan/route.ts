@@ -7,7 +7,7 @@ import { callServerLlm, extractJsonObject, type ServerChatMessage, type ServerLl
 import { BUG_TEMPLATES } from "@/lib/templates";
 import type { BugType, Finding, ProgramScope, RankedLead, ScanPhase, Severity } from "@/lib/types";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 type AgentScanRequest = {
   program?: ProgramScope;

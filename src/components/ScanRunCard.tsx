@@ -1,8 +1,25 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, ShieldAlert, Terminal } from "lucide-react";
-import { useState } from "react";
-import type { ScanPhase, ScanRunData, ScanToolCallLog } from "@/lib/types";
+import {
+  AlertTriangle,
+  Brain,
+  Bug,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  FileText,
+  Loader2,
+  Moon,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Square,
+  Terminal,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import type { Finding, OvernightDuration, ScanPhase, ScanRunData, ScanToolCallLog } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
 
 const PHASES: Array<{ id: ScanPhase; label: string }> = [
@@ -12,6 +29,27 @@ const PHASES: Array<{ id: ScanPhase; label: string }> = [
   { id: "analysis", label: "Analysis" },
   { id: "report", label: "Report" },
 ];
+
+type Props = {
+  scan: ScanRunData;
+  messageId: string;
+  busy: boolean;
+  onRetry?: (messageId: string) => void;
+  onContinue?: (messageId: string) => void;
+  onGoDeeper?: (messageId: string) => void;
+  onStartOvernight?: (messageId: string, duration: OvernightDuration) => void;
+  onStop?: () => void;
+  onDraftFindingReport?: (finding: Finding) => void;
+};
+
+function formatElapsed(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+  return `${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+}
 
 function ToolCallRow({ item }: { item: ScanToolCallLog }) {
   const [open, setOpen] = useState(false);
@@ -39,7 +77,7 @@ function ToolCallRow({ item }: { item: ScanToolCallLog }) {
         <span className="hd-tool-row-label">{item.label}</span>
         <span className="hd-tool-row-meta">
           {item.durationMs != null ? <span className="hd-tool-ms">{item.durationMs}ms</span> : null}
-          {expandable ? open ? <ChevronDown size={13} /> : <ChevronRight size={13} /> : null}
+          {expandable ? (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}
         </span>
       </button>
       {item.summary && !open ? <div className="hd-tool-row-sub">{item.summary}</div> : null}
@@ -63,24 +101,213 @@ function ToolCallRow({ item }: { item: ScanToolCallLog }) {
   );
 }
 
-export function ScanRunCard({ scan }: { scan: ScanRunData }) {
+function VerdictFindingRow({
+  finding,
+  onDraft,
+}: {
+  finding: Finding;
+  onDraft?: (finding: Finding) => void;
+}) {
+  const [showEv, setShowEv] = useState(false);
+  return (
+    <div className="hd-verdict-finding">
+      <div className="hd-verdict-finding-top">
+        <div className="hd-verdict-badges">
+          <span className="hd-sev-pill" data-sev={finding.severity}>
+            {finding.severity.toUpperCase()}
+          </span>
+          {finding.confidence ? (
+            <span className="hd-conf-pill" data-conf={finding.confidence}>
+              Confidence: {finding.confidence}
+            </span>
+          ) : null}
+          <span className="hd-worthy-pill" data-worthy={finding.reportWorthy ? "yes" : "no"}>
+            {finding.reportWorthy ? "Report-worthy" : "Info / Low bounty"}
+          </span>
+        </div>
+        {onDraft ? (
+          <button
+            type="button"
+            className="hd-btn hd-btn-primary hd-btn-xs"
+            onClick={() => onDraft(finding)}
+          >
+            <FileText size={12} />
+            Draft report
+          </button>
+        ) : null}
+      </div>
+      <strong>{finding.title}</strong>
+      {finding.asset ? (
+        <div className="hd-verdict-url">
+          <code>{finding.asset}</code>
+        </div>
+      ) : null}
+      <p className="hd-help">{finding.summary}</p>
+      {finding.reportWorthyReason ? (
+        <div className="hd-verdict-reason">{finding.reportWorthyReason}</div>
+      ) : null}
+      {finding.evidenceRequest || finding.evidenceResponse || finding.poc ? (
+        <div style={{ marginTop: 6 }}>
+          <button
+            type="button"
+            className="hd-link-btn"
+            onClick={() => setShowEv((v) => !v)}
+          >
+            {showEv ? "Hide evidence" : "Show request / response evidence"}
+          </button>
+          {showEv ? (
+            <pre className="hd-tool-pre" style={{ marginTop: 6 }}>
+              {[
+                finding.evidenceRequest ? `Request:\n${finding.evidenceRequest}` : "",
+                finding.evidenceResponse ? `\nResponse:\n${finding.evidenceResponse}` : "",
+                !finding.evidenceRequest && !finding.evidenceResponse && finding.poc ? finding.poc : "",
+              ]
+                .filter(Boolean)
+                .join("\n")}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ScanRunCard({
+  scan,
+  messageId,
+  busy,
+  onRetry,
+  onContinue,
+  onGoDeeper,
+  onStartOvernight,
+  onStop,
+  onDraftFindingReport,
+}: Props) {
+  const [overnightOpen, setOvernightOpen] = useState(false);
+  const [overnightDuration, setOvernightDuration] = useState<OvernightDuration>("4h");
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!scan.overnight?.active) return;
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [scan.overnight?.active]);
+
   const phaseIndex = PHASES.findIndex((p) => p.id === scan.phase);
+  const findings = scan.findings ?? [];
+  const notCovered = scan.verdict?.notCovered ?? scan.notCovered ?? [];
 
   return (
     <article className="hd-scan-card">
+      {/* 1. Prominent Verdict Card at the TOP */}
+      {scan.verdict ? (
+        <section className="hd-verdict-card" data-status={scan.verdict.status}>
+          <div className="hd-verdict-head">
+            <div className="hd-verdict-title">
+              {scan.verdict.status === "bugs_found" ? <Bug size={18} /> : <ShieldCheck size={18} />}
+              <h3>
+                {scan.verdict.status === "bugs_found"
+                  ? `🐞 Found ${scan.verdict.bugCount} potential bug${scan.verdict.bugCount === 1 ? "" : "s"}`
+                  : "No bug confirmed yet"}
+              </h3>
+            </div>
+            <span className="hd-verdict-pass">
+              Pass #{scan.passNumber ?? 1} · {scan.mode ?? "standard"}
+            </span>
+          </div>
+          <p className="hd-verdict-summary">{scan.verdict.reportWorthySummary}</p>
+
+          {findings.length > 0 ? (
+            <div className="hd-verdict-findings">
+              {findings.map((finding) => (
+                <VerdictFindingRow
+                  key={finding.id}
+                  finding={finding}
+                  onDraft={onDraftFindingReport}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {notCovered.length > 0 ? (
+            <div className="hd-not-covered">
+              <div className="hd-kicker">What was NOT covered in this pass</div>
+              <ul>
+                {notCovered.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* 2. Overnight Hunt Live Banner */}
+      {scan.overnight?.active ? (
+        <div className="hd-overnight-banner">
+          <div className="hd-overnight-top">
+            <div className="hd-overnight-title">
+              <Moon size={15} />
+              <strong>Overnight Hunt (Nginep) Active</strong>
+              <span className="hd-overnight-pill">
+                {scan.overnight.duration === "until_stopped" ? "Until stopped" : scan.overnight.duration}
+              </span>
+            </div>
+            {onStop ? (
+              <button type="button" className="hd-btn hd-stop hd-btn-xs" onClick={onStop}>
+                <Square size={11} />
+                Stop overnight
+              </button>
+            ) : null}
+          </div>
+          <div className="hd-overnight-stats">
+            <span>Elapsed: {formatElapsed(nowTick - scan.overnight.startedAt)}</span>
+            <span>Passes: {scan.overnight.passesCompleted}</span>
+            <span>Steps: {scan.overnight.stepsCompleted}/{scan.overnight.maxSteps}</span>
+            <span>Findings: {findings.length}</span>
+            <span>{scan.overnight.wakeLockActive ? "Wake Lock on" : "Keep tab open"}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 3. Morning Summary Card */}
+      {scan.morningSummary ? (
+        <section className="hd-morning-card">
+          <div className="hd-kicker">Morning Summary · Overnight Hunt Finished</div>
+          <strong>{scan.morningSummary.headline}</strong>
+          <p className="hd-help">
+            Ran {formatElapsed(scan.morningSummary.elapsedMs)} · {scan.morningSummary.passesCompleted} pass(es) ·{" "}
+            {scan.morningSummary.stepsCompleted} steps · {scan.morningSummary.findingsCount} finding(s)
+          </p>
+          {scan.morningSummary.highlights.length > 0 ? (
+            <ul>
+              {scan.morningSummary.highlights.map((h, i) => (
+                <li key={i}>{h}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* 4. Scan Header & 5-Phase Bar */}
       <div className="hd-scan-card-head">
         <div className="hd-scan-card-title">
           <Terminal size={14} />
-          <strong>Live Agent Scan · {scan.programName}</strong>
+          <strong>
+            Live Agent Scan · {scan.programName}
+            {scan.stepCount ? ` (step ${scan.stepCount})` : ""}
+          </strong>
         </div>
         <span className="hd-scan-status-pill" data-status={scan.status}>
           {scan.status === "running"
-            ? "Scanning"
+            ? scan.isThinking
+              ? `Thinking (${scan.thinkingElapsedSec ?? 0}s)`
+              : "Scanning"
             : scan.status === "done"
               ? "Complete"
               : scan.status === "stopped"
                 ? "Stopped"
-                : "Error"}
+                : "Paused (retryable)"}
         </span>
       </div>
 
@@ -102,6 +329,26 @@ export function ScanRunCard({ scan }: { scan: ScanRunData }) {
         })}
       </ol>
 
+      {/* 5. Live Reasoning Model Thinking Indicator + Collapsible Preview */}
+      {scan.isThinking || scan.thinkingPreview ? (
+        <div className="hd-thinking-box" data-active={scan.isThinking ? "true" : undefined}>
+          <div className="hd-thinking-head">
+            <span className="hd-thinking-label">
+              {scan.isThinking ? <Loader2 size={13} className="hd-spin" /> : <Brain size={13} />}
+              {scan.isThinking
+                ? `Model is thinking… (${scan.thinkingElapsedSec ?? 0}s)`
+                : `Model thought for ${scan.thinkingElapsedSec ?? 0}s`}
+            </span>
+          </div>
+          {scan.thinkingPreview ? (
+            <details className="hd-details" style={{ marginTop: 6 }}>
+              <summary>Thinking preview</summary>
+              <pre className="hd-tool-pre" style={{ marginTop: 6 }}>{scan.thinkingPreview}</pre>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+
       {scan.reasoning.length > 0 ? (
         <div className="hd-scan-reasoning">
           {scan.reasoning.slice(-4).map((line, i) => (
@@ -118,7 +365,23 @@ export function ScanRunCard({ scan }: { scan: ScanRunData }) {
         </div>
       ) : null}
 
-      {scan.error ? <div className="hd-scan-error">{scan.error}</div> : null}
+      {/* 6. Error + Retry (never a dead end) */}
+      {scan.error ? (
+        <div className="hd-scan-error">
+          <div>{scan.error}</div>
+          {scan.canRetryStep && onRetry && !busy ? (
+            <button
+              type="button"
+              className="hd-btn hd-btn-primary hd-btn-xs"
+              style={{ marginTop: 8 }}
+              onClick={() => onRetry(messageId)}
+            >
+              <RefreshCw size={12} />
+              Retry this step
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {scan.summaryMarkdown ? (
         <div className="hd-scan-summary">
@@ -179,6 +442,77 @@ export function ScanRunCard({ scan }: { scan: ScanRunData }) {
               <li key={idx}>{step}</li>
             ))}
           </ul>
+        </div>
+      ) : null}
+
+      {/* 7. Big Continue / Go Deeper / Overnight Hunt Actions */}
+      {scan.status !== "running" && !busy ? (
+        <div className="hd-scan-actions">
+          <div className="hd-scan-action-row">
+            {onContinue ? (
+              <button
+                type="button"
+                className="hd-btn hd-btn-primary"
+                onClick={() => onContinue(messageId)}
+              >
+                <Play size={14} />
+                Continue
+              </button>
+            ) : null}
+            {onGoDeeper ? (
+              <button
+                type="button"
+                className="hd-btn"
+                onClick={() => onGoDeeper(messageId)}
+              >
+                <Compass size={14} />
+                Go deeper
+              </button>
+            ) : null}
+            {onStartOvernight ? (
+              <button
+                type="button"
+                className="hd-btn"
+                onClick={() => setOvernightOpen((v) => !v)}
+              >
+                <Moon size={14} />
+                Overnight hunt (Nginep)
+              </button>
+            ) : null}
+          </div>
+
+          {overnightOpen && onStartOvernight ? (
+            <div className="hd-overnight-picker">
+              <div className="hd-kicker">Overnight hunt duration</div>
+              <div className="hd-chips" style={{ marginTop: 6 }}>
+                {(["1h", "4h", "8h", "until_stopped"] as OvernightDuration[]).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className="hd-chip-btn"
+                    data-active={overnightDuration === d}
+                    onClick={() => setOvernightDuration(d)}
+                  >
+                    {d === "until_stopped" ? "Until stopped" : d}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="hd-btn hd-btn-primary hd-btn-xs"
+                  onClick={() => {
+                    setOvernightOpen(false);
+                    onStartOvernight(messageId, overnightDuration);
+                  }}
+                >
+                  Start overnight hunt
+                </button>
+              </div>
+              <p className="hd-help" style={{ marginTop: 8 }}>
+                Runs step-by-step while this browser tab stays open (uses Screen Wake Lock when supported &amp; resumes on reload). For true unattended overnight runs with the browser closed, use the local CLI:{" "}
+                <code>npx huntdesk hunt --overnight --hours 8 &lt;program-url&gt;</code>
+              </p>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </article>

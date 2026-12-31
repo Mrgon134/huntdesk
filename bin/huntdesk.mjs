@@ -22,6 +22,7 @@ function printHelp() {
   huntdesk scan --lab
   huntdesk scan --url <program-or-domain>
   huntdesk scan --url <program-or-domain> --i-am-authorized
+  huntdesk hunt --overnight --hours 8 --i-am-authorized <program-url>
 
 No login. Keys stay on this computer. The browser UI is the main experience.`);
 }
@@ -107,7 +108,7 @@ if (command === "help" || command === "--help" || command === "-h") {
   printHelp();
 } else if (command === "serve" || command === "open") {
   await serve(args.slice(1));
-} else if (command === "fresh" || command === "cari" || command === "scan") {
+} else if (command === "fresh" || command === "cari" || command === "scan" || command === "hunt") {
   runTs(args);
 } else {
   printHelp();

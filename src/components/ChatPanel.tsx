@@ -4,7 +4,15 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { VIKEY_SIGNUP_URL } from "@/lib/product";
 import { PLATFORM_LABELS } from "@/lib/program";
-import type { ChatMessage, Finding, FreshProgram, HuntSession, ScopeCardData, TimelineStep } from "@/lib/types";
+import type {
+  ChatMessage,
+  Finding,
+  FreshProgram,
+  HuntSession,
+  OvernightDuration,
+  ScopeCardData,
+  TimelineStep,
+} from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
 import { ModelFooter } from "./ModelBadge";
 import { ScanRunCard } from "./ScanRunCard";
@@ -26,18 +34,40 @@ type Props = {
   onOpenSettings: () => void;
   onStartPracticeLab: () => void;
   onToggleCandidate: (messageId: string, host: string) => void;
+  onRetryScan: (messageId: string) => void;
+  onContinueScan: (messageId: string) => void;
+  onGoDeeperScan: (messageId: string) => void;
+  onStartOvernight: (messageId: string, duration: OvernightDuration) => void;
+  onStopScan: () => void;
+  onDraftFindingReport: (finding: Finding) => void;
 };
 
-function FindingCard({ finding }: { finding: Finding }) {
+function FindingCard({
+  finding,
+  onDraft,
+}: {
+  finding: Finding;
+  onDraft: (finding: Finding) => void;
+}) {
   return (
     <article className="hd-chat-card">
       <div className="hd-kicker">
         {finding.severity}
         {finding.cvssScore != null ? ` · CVSS ${finding.cvssScore}` : ""}
+        {finding.confidence ? ` · ${finding.confidence} confidence` : ""}
       </div>
       <strong>{finding.title}</strong>
       <p className="hd-help">{finding.layman || finding.summary}</p>
-      {finding.asset ? <p className="hd-help"><code>{finding.asset}</code></p> : null}
+      {finding.asset ? (
+        <p className="hd-help">
+          <code>{finding.asset}</code>
+        </p>
+      ) : null}
+      <div className="hd-chips" style={{ marginTop: 8 }}>
+        <button type="button" className="hd-btn hd-btn-primary hd-btn-xs" onClick={() => onDraft(finding)}>
+          Draft report
+        </button>
+      </div>
       {finding.poc ? (
         <details className="hd-details" style={{ marginTop: 8 }}>
           <summary>Request / response evidence</summary>
@@ -160,6 +190,12 @@ export function ChatPanel({
   onOpenSettings,
   onStartPracticeLab,
   onToggleCandidate,
+  onRetryScan,
+  onContinueScan,
+  onGoDeeperScan,
+  onStartOvernight,
+  onStopScan,
+  onDraftFindingReport,
 }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -212,7 +248,17 @@ export function ChatPanel({
                     ) : null}
 
                     {message.card?.type === "scan" ? (
-                      <ScanRunCard scan={message.card.scan} />
+                      <ScanRunCard
+                        scan={message.card.scan}
+                        messageId={message.id}
+                        busy={busy}
+                        onRetry={onRetryScan}
+                        onContinue={onContinueScan}
+                        onGoDeeper={onGoDeeperScan}
+                        onStartOvernight={onStartOvernight}
+                        onStop={onStopScan}
+                        onDraftFindingReport={onDraftFindingReport}
+                      />
                     ) : null}
 
                     {message.card?.type === "need_key" ? (
@@ -282,7 +328,7 @@ export function ChatPanel({
                       </div>
                     ) : null}
 
-                    {finding ? <FindingCard finding={finding} /> : null}
+                    {finding ? <FindingCard finding={finding} onDraft={onDraftFindingReport} /> : null}
 
                     {message.card?.type === "report" ? (
                       <article className="hd-chat-card">
@@ -346,7 +392,7 @@ export function ChatPanel({
             placeholder={
               busy
                 ? "Type stop to halt"
-                : "Paste a bug bounty post, program link, or say scan fresh"
+                : "Paste a bug bounty post, link, or type scan fresh / lanjut / deep / nginep"
             }
             onChange={(event) => onComposer(event.target.value)}
             onKeyDown={(event) => {

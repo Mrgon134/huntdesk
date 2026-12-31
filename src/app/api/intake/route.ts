@@ -4,7 +4,7 @@ import { describeModel } from "@/lib/providers";
 import { OSINT_HOSTS, SafeFetchError, safeFetch } from "@/lib/safe-fetch";
 import { callServerLlm, extractJsonObject, type ServerLlmSettings } from "@/lib/server-llm";
 
-export const maxDuration = 45;
+export const maxDuration = 300;
 
 type IntakeRequest = {
   rawText?: string;
@@ -143,6 +143,7 @@ CRITICAL RULES:
       ],
       temperature: 0.1,
       maxTokens: 8192,
+      timeoutMs: 260_000,
     });
     extracted = extractJsonObject<LlmExtractedScope>(llmRes.text);
   } catch (err) {

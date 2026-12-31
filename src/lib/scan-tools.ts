@@ -206,6 +206,48 @@ export const SERVER_SCAN_TOOL_SCHEMAS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "discover_api_docs",
+      description: "Passively probe common OpenAPI/Swagger/GraphQL/API documentation endpoints on an in-scope host and extract documented API paths.",
+      parameters: {
+        type: "object",
+        properties: {
+          host: { type: "string", description: "In-scope hostname (e.g. betterteam.com)" },
+        },
+        required: ["host"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "inspect_auth_flows",
+      description: "Passively inspect authentication & OAuth pages (/login, /signin, /signup, /forgot-password, /.well-known/oauth-authorization-server) on an in-scope host for cookie flags, CSRF tokens, and redirect behavior.",
+      parameters: {
+        type: "object",
+        properties: {
+          host: { type: "string", description: "In-scope hostname" },
+        },
+        required: ["host"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "discover_js_params",
+      description: "Deeper passive JS analysis on an in-scope URL: scans up to 8 same-scope JS bundles to extract API endpoints, query parameter names, and client-side routes.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "In-scope page or JS bundle URL" },
+        },
+        required: ["url"],
+      },
+    },
+  },
 ] as const;
 
 const MAX_HTTP_REQUESTS_PER_RUN = 48;
@@ -825,6 +867,198 @@ export async function executeScanTool(
     };
   }
 
+  if (toolName === "discover_api_docs") {
+    const host = normalizeHost(String(rawArgs.host ?? ""));
+    const docPaths = [
+      "/openapi.json",
+      "/swagger.json",
+      "/v1/openapi.json",
+      "/api/openapi.json",
+      "/api-docs",
+      "/swagger-ui.html",
+      "/graphql",
+      "/api/v1",
+    ];
+    const discovered: Array<{ path: string; status?: number; contentType?: string; endpoints?: string[]; error?: string }> = [];
+    const allEndpoints = new Set<string>();
+    for (const path of docPaths) {
+      const url = `https://${host}${path}`;
+      const fetched = await scopedFetch(url, program, tracker, { maxBytes: 120_000, followRedirects: false });
+      tracker.exposedPathsChecked += 1;
+      if (!fetched.ok) {
+        if (fetched.blocked) {
+          return {
+            ok: false,
+            blocked: true,
+            label: `API docs ${host}`,
+            summary: fetched.error,
+            detail: fetched.error,
+            data: { host, blocked: true, error: fetched.error },
+          };
+        }
+        discovered.push({ path, error: fetched.error });
+        continue;
+      }
+      const { res } = fetched;
+      const ct = (res.headers["content-type"] ?? "").split(";")[0];
+      const eps: string[] = [];
+      if (res.status === 200 && ct.includes("json")) {
+        try {
+          const doc = JSON.parse(res.body) as { paths?: Record<string, unknown> };
+          if (doc.paths && typeof doc.paths === "object") {
+            for (const p of Object.keys(doc.paths).slice(0, 40)) {
+              eps.push(p);
+              allEndpoints.add(p);
+            }
+          }
+        } catch {
+          // Non-JSON or truncated.
+        }
+      }
+      discovered.push({ path, status: res.status, contentType: ct, endpoints: eps.length ? eps : undefined });
+    }
+    tracker.endpointsExtracted += allEndpoints.size;
+    const readable = discovered.filter((d) => d.status && d.status < 400);
+    return {
+      ok: true,
+      httpStatus: 200,
+      label: `API docs ${host} → ${readable.length}/${docPaths.length} reachable, ${allEndpoints.size} spec paths`,
+      summary: readable.length
+        ? readable.map((r) => `${r.path} (${r.status})`).join(", ")
+        : `Checked ${docPaths.length} API doc paths — none publicly exposed`,
+      request: docPaths.map((p) => `GET https://${host}${p}`).join("\n"),
+      responseExcerpt: discovered.map((d) => `${d.path} → ${d.status ?? d.error}${d.endpoints?.length ? ` (${d.endpoints.length} paths)` : ""}`).join("\n"),
+      detail: `Checked ${docPaths.length} API documentation paths on ${host}.`,
+      data: { host, discovered, endpoints: [...allEndpoints].slice(0, 40) },
+    };
+  }
+
+  if (toolName === "inspect_auth_flows") {
+    const host = normalizeHost(String(rawArgs.host ?? ""));
+    const authPaths = [
+      "/login",
+      "/signin",
+      "/signup",
+      "/forgot-password",
+      "/.well-known/oauth-authorization-server",
+    ];
+    const results: Array<{ path: string; status?: number; location?: string; hasCsrf?: boolean; cookies?: number; missingCookieFlags?: string[]; error?: string }> = [];
+    for (const path of authPaths) {
+      const url = `https://${host}${path}`;
+      const fetched = await scopedFetch(url, program, tracker, { maxBytes: 80_000, followRedirects: false });
+      tracker.headerChecks += 1;
+      if (!fetched.ok) {
+        if (fetched.blocked) {
+          return {
+            ok: false,
+            blocked: true,
+            label: `Auth flows ${host}`,
+            summary: fetched.error,
+            detail: fetched.error,
+            data: { host, blocked: true, error: fetched.error },
+          };
+        }
+        results.push({ path, error: fetched.error });
+        continue;
+      }
+      const { res } = fetched;
+      const hasCsrf = /csrf|_token|authenticity_token/i.test(res.body);
+      const missingFlags: string[] = [];
+      for (const c of res.setCookies) {
+        const lower = c.toLowerCase();
+        if (!lower.includes("httponly")) missingFlags.push("HttpOnly");
+        if (!lower.includes("secure")) missingFlags.push("Secure");
+        if (!lower.includes("samesite")) missingFlags.push("SameSite");
+      }
+      results.push({
+        path,
+        status: res.status,
+        location: res.headers["location"],
+        hasCsrf,
+        cookies: res.setCookies.length,
+        missingCookieFlags: [...new Set(missingFlags)],
+      });
+    }
+    const found = results.filter((r) => r.status && r.status < 400);
+    return {
+      ok: true,
+      httpStatus: 200,
+      label: `Auth flows ${host} → ${found.length}/${authPaths.length} active endpoints`,
+      summary: results.map((r) => `${r.path} → ${r.status ?? "err"}`).join(" · "),
+      request: authPaths.map((p) => `GET https://${host}${p}`).join("\n"),
+      responseExcerpt: results
+        .map((r) => `${r.path}: HTTP ${r.status ?? "ERR"}${r.location ? ` -> ${r.location}` : ""}${r.cookies ? ` (cookies:${r.cookies})` : ""}`)
+        .join("\n"),
+      detail: `Inspected ${authPaths.length} auth paths on ${host}.`,
+      data: { host, results },
+    };
+  }
+
+  if (toolName === "discover_js_params") {
+    const url = normalizeUrl(String(rawArgs.url ?? ""));
+    const fetched = await scopedFetch(url, program, tracker, { maxBytes: 260_000 });
+    if (!fetched.ok) {
+      return {
+        ok: false,
+        blocked: fetched.blocked,
+        label: `Deep JS params ${url}`,
+        summary: fetched.error,
+        request: `GET ${url}`,
+        detail: fetched.error,
+        data: { url, error: fetched.error },
+      };
+    }
+    const { res } = fetched;
+    const scriptUrls = new Set<string>();
+    for (const match of res.body.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)) {
+      try {
+        const resolved = new URL(match[1], res.url).toString();
+        if (evaluateScope(resolved, program).allowed) scriptUrls.add(resolved);
+      } catch {
+        // Ignore invalid URL.
+      }
+      if (scriptUrls.size >= 8) break;
+    }
+
+    const endpointSet = new Set<string>();
+    const paramSet = new Set<string>();
+    const scanText = (text: string) => {
+      for (const m of text.matchAll(/["'`](\/(?:api|v[1-4]|graphql|auth|oauth|admin|internal|webhook|account|billing|files|dashboard|jobs|careers|users)[a-zA-Z0-9_\-/:.?=&]*)["'`]/g)) {
+        const ep = m[1];
+        if (ep.length > 3 && ep.length < 110 && !/\.(png|jpg|jpeg|svg|css|woff2?|ico|gif)$/i.test(ep)) endpointSet.add(ep);
+      }
+      for (const m of text.matchAll(/[?&]([a-zA-Z][a-zA-Z0-9_]{1,28})=/g)) {
+        paramSet.add(m[1]);
+      }
+    };
+    scanText(res.body);
+    let bundles = 0;
+    for (const sUrl of scriptUrls) {
+      const jsRes = await scopedFetch(sUrl, program, tracker, { maxBytes: 200_000 });
+      if (jsRes.ok && jsRes.res.status < 400) {
+        bundles += 1;
+        tracker.jsBundlesScanned += 1;
+        scanText(jsRes.res.body);
+      }
+    }
+    const endpoints = [...endpointSet].sort().slice(0, 50);
+    const params = [...paramSet].sort().slice(0, 40);
+    tracker.endpointsExtracted += endpoints.length;
+    return {
+      ok: true,
+      httpStatus: res.status,
+      label: `Deep JS params ${url} → ${bundles} bundles, ${endpoints.length} endpoints, ${params.length} params`,
+      summary: `${endpoints.length} routes & ${params.length} query params from ${bundles} same-scope JS bundles`,
+      request: `GET ${url} (+ ${bundles} JS bundles)`,
+      responseExcerpt: [
+        endpoints.length ? `Endpoints:\n${endpoints.slice(0, 20).join("\n")}` : "Endpoints: (none)",
+        params.length ? `\nParams: ${params.join(", ")}` : "",
+      ].join(""),
+      detail: `Extracted ${endpoints.length} endpoints and ${params.length} params.`,
+      data: { url: res.url, bundlesScanned: bundles, endpoints, params },
+    };
+  }
+
   return {
     ok: false,
     label: `Unknown tool ${toolName}`,
@@ -832,4 +1066,39 @@ export async function executeScanTool(
     detail: `Unknown tool: ${toolName}`,
     data: { error: `Unknown tool: ${toolName}` },
   };
+}
+
+
+export function mergeCoverage(prev: CoverageSummary | undefined, delta: CoverageSummary): CoverageSummary {
+  if (!prev) return delta;
+  const hostsCovered = [...new Set([...prev.hostsCovered, ...delta.hostsCovered])];
+  const merged: CoverageSummary = {
+    hostsCovered,
+    httpRequests: prev.httpRequests + delta.httpRequests,
+    subdomainsFound: Math.max(prev.subdomainsFound, delta.subdomainsFound),
+    dnsRecords: Math.max(prev.dnsRecords, delta.dnsRecords),
+    jsBundlesScanned: prev.jsBundlesScanned + delta.jsBundlesScanned,
+    endpointsExtracted: prev.endpointsExtracted + delta.endpointsExtracted,
+    exposedPathsChecked: prev.exposedPathsChecked + delta.exposedPathsChecked,
+    headerChecks: prev.headerChecks + delta.headerChecks,
+    corsChecks: prev.corsChecks + delta.corsChecks,
+    redirectChecks: prev.redirectChecks + delta.redirectChecks,
+    blockedOutOfScope: prev.blockedOutOfScope + delta.blockedOutOfScope,
+    durationMs: prev.durationMs + delta.durationMs,
+    checks: [],
+  };
+  merged.checks = [
+    { name: "HTTP requests", count: merged.httpRequests, status: merged.httpRequests > 0 ? "done" : "skipped" },
+    { name: "DNS records", count: merged.dnsRecords, status: merged.dnsRecords > 0 ? "done" : "skipped" },
+    { name: "Subdomain candidates (crt.sh)", count: merged.subdomainsFound, status: merged.subdomainsFound > 0 ? "done" : "skipped", note: "Candidates only — not probed unless confirmed" },
+    { name: "JS bundles & endpoints", count: merged.endpointsExtracted, status: merged.jsBundlesScanned > 0 || merged.endpointsExtracted > 0 ? "done" : "skipped", note: `${merged.jsBundlesScanned} bundles scanned` },
+    { name: "Exposed & API doc probes", count: merged.exposedPathsChecked, status: merged.exposedPathsChecked > 0 ? "done" : "skipped" },
+    { name: "Headers, cookies & auth", count: merged.headerChecks, status: merged.headerChecks > 0 ? "done" : "skipped" },
+    { name: "CORS checks", count: merged.corsChecks, status: merged.corsChecks > 0 ? "done" : "skipped" },
+    { name: "Open-redirect checks", count: merged.redirectChecks, status: merged.redirectChecks > 0 ? "done" : "skipped" },
+    ...(merged.blockedOutOfScope > 0
+      ? [{ name: "Out-of-scope blocked", count: merged.blockedOutOfScope, status: "warn" as const }]
+      : []),
+  ];
+  return merged;
 }

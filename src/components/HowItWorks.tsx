@@ -7,27 +7,27 @@ import { LottieMark } from "./LottieMark";
 const STEPS = [
   {
     title: "Paste a program",
-    copy: "Drop a tweet, a bounty post, or a program URL into the chat. Nothing else.",
+    copy: "Drop a tweet, bounty post, or program URL into chat. HuntDesk fetches the page server-side and extracts real in-scope hosts, out-of-scope rules, and bounty tiers.",
   },
   {
-    title: "HuntDesk reads scope",
-    copy: "It extracts the name, bounty, scope hints, submit contact, and link, then fills scope for you.",
+    title: "Confirm scope & authorize",
+    copy: "Subdomains from crt.sh stay as unconfirmed candidates. Nothing runs until you confirm authorization.",
   },
   {
-    title: "Authorize once",
-    copy: "A short question: are you allowed to test this? No scan starts before you say yes.",
+    title: "Step-by-step live agent",
+    copy: "Each agent step streams live with reasoning previews, collapsible tool calls, and automatic retry — built for slow reasoning models like DeepSeek 1214.",
   },
   {
-    title: "Scan that surface",
-    copy: "Safe mode checks the derived in-scope hosts. Out-of-scope hosts stay blocked.",
+    title: "Clear Verdict Card",
+    copy: "See immediately: Found N potential bugs or No bug confirmed yet, with severity, confidence, bounty-table report-worthiness, and what was NOT covered.",
   },
   {
-    title: "Findings in chat",
-    copy: "Results arrive as messages and cards. Evidence stays in a drawer you can open.",
+    title: "Continue, Go deeper, or Nginep",
+    copy: "Tap Continue, Go deeper (API docs, auth flows, JS params), or Overnight Hunt (1h/4h/8h/CLI unattended) with a Morning Summary.",
   },
   {
-    title: "Report and submit",
-    copy: "Copy a humanized report, or open the email / program submit page.",
+    title: "Draft report & submit",
+    copy: "Click Draft report on any finding for a humanized hunter report (no AI disclosure by default) ready to copy or email.",
   },
 ];
 
@@ -36,7 +36,7 @@ export function HowItWorks() {
     <div className="hd-how">
       <div className="hd-how-hero hd-glass">
         <LottieMark animation={LOTTIE_EMPTY} size={72} />
-        <p>Paste → parse → authorize → scan → findings → report → submit</p>
+        <p>Paste → extract scope → authorize → stream steps → verdict → go deeper / overnight → report</p>
       </div>
       <ol className="hd-how-steps">
         {STEPS.map((step, index) => (

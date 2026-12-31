@@ -6,7 +6,7 @@ import { VIKEY_UNCENSORED_MODELS } from "@/lib/providers";
 
 export const metadata: Metadata = {
   title: `Docs · ${PRODUCT_NAME}`,
-  description: "How to set up HuntDesk models, confirm scope, run the live tool-calling scan agent, and send a report.",
+  description: "How to set up HuntDesk models, run step-by-step reasoning scans, read verdicts, and run overnight hunts.",
 };
 
 export default function DocsPage() {
@@ -19,12 +19,8 @@ export default function DocsPage() {
         <p className="hd-doc-lead">
           HuntDesk is a chat-first bug bounty agent. Paste a bug bounty post, a program link, or type{" "}
           <code>scan fresh</code>. HuntDesk fetches the program page server-side, extracts real scope
-          using your AI model, asks once for authorization, and streams every live tool call right into
-          the chat.
-        </p>
-        <p className="hd-help">
-          HuntDesk itu chat agent. Tempel postingan bug bounty, link program, atau ketik{" "}
-          <code>scan fresh</code>. Semua langkah recon &amp; pengecekan jalan live dan transparan di chat.
+          with your AI model, asks once for authorization, and runs a step-by-step live tool-calling
+          agent with clear verdicts and overnight hunt support.
         </p>
 
         <section>
@@ -41,12 +37,6 @@ export default function DocsPage() {
               {VIKEY_SIGNUP_URL}
             </a>
           </p>
-          <p>
-            You can switch between <strong>Normal</strong> (models loaded from <code>/v1/models</code>,
-            prettified with provider and type badges) and <strong>Uncensored</strong> (fewer refusals for
-            authorized security testing). Every picker option, the chat header pill, and each assistant
-            reply footer displays the full model name, provider, type badge, and copyable raw model ID.
-          </p>
           <h3>Built-in Vikey Uncensored models</h3>
           <ul>
             {VIKEY_UNCENSORED_MODELS.map((m) => (
@@ -57,76 +47,65 @@ export default function DocsPage() {
             ))}
           </ul>
           <p>
-            Other providers: OpenAI, OpenRouter, Anthropic, or any OpenAI-compatible Custom base URL
-            under Advanced. Without an API key, HuntDesk will clearly ask for one and will not run a fake
-            or mock scan. <strong>Practice Lab</strong> works without a key as a clearly labeled simulated
-            demo.
+            Reasoning models (such as <code>deepseek-v4.1-flash-1214-uncensored</code>) stream live
+            through each step with up to 5 minutes per request, a live{" "}
+            <strong>“Model is thinking… (Xs)”</strong> timer, a collapsible thinking preview, automatic
+            retry on transient timeouts, and a manual <strong>Retry this step</strong> button so you
+            never lose progress.
           </p>
         </section>
 
         <section>
-          <h2>2. Real scope extraction &amp; subdomain confirmation</h2>
+          <h2>2. Clear Verdict &amp; Bounty-Table Triage</h2>
           <p>
-            When you paste a program post or URL, HuntDesk fetches the official program page server-side
-            and uses your selected model to extract the actual <strong>In Scope</strong> hosts,{" "}
-            <strong>Out of Scope</strong> rules, bounty table, and submit contact.
-          </p>
-          <p>
-            Subdomains discovered via Certificate Transparency (<code>crt.sh</code>) are shown in a
-            separate <strong>Candidates (need confirmation)</strong> section. Customer or tenant
-            subdomains are never auto-added to active scanning unless you explicitly toggle them on.
-          </p>
-          <p>
-            Active probing starts only after you confirm{" "}
-            <strong>Yes, I am authorized to test this</strong>. Every server-side tool call is enforced
-            by the scope guard and SSRF blocklist.
+            Every completed pass shows a prominent <strong>Verdict Card</strong> at the top of the scan:
+            either <strong>🐞 Found N potential bugs</strong> or <strong>No bug confirmed yet</strong>.
+            Each finding displays its severity, confidence, affected URL, collapsible request/response
+            evidence, whether it is <strong>Report-worthy</strong> for that program’s bounty table, and
+            a 1-click <strong>Draft report</strong> button (humanized hunter voice, no AI disclosure by
+            default). Every verdict also lists plainly <strong>what was NOT covered</strong> (such as
+            authenticated dashboard flows or state-changing mutations).
           </p>
         </section>
 
         <section>
-          <h2>3. Live tool-calling scan agent</h2>
+          <h2>3. Continue, Go deeper &amp; Overnight Hunt (Menu Nginep)</h2>
           <p>
-            Once authorized, HuntDesk runs a 5-phase live agent loop:{" "}
-            <strong>Scope → Recon → Probing → Analysis → Report</strong>. Each server-side tool call
-            streams live into chat as a collapsible row showing the exact HTTP status, timing, request,
-            and response excerpt:
+            After any pass finishes, use the big buttons at the bottom of the scan card — or type{" "}
+            <code>lanjut</code>, <code>deep</code>, or <code>nginep</code> right in chat:
           </p>
           <ul>
-            <li><code>http_fetch</code> — scoped passive GET/HEAD with status, headers, and body excerpt</li>
-            <li><code>dns_resolve</code> — public DNS A, AAAA, CNAME, TXT, MX, NS records</li>
-            <li><code>crtsh_subdomains</code> — candidate subdomain enumeration (never auto-probed)</li>
-            <li><code>crawl_well_known</code> — <code>robots.txt</code>, <code>sitemap.xml</code>, <code>security.txt</code>, OpenID metadata</li>
-            <li><code>tech_fingerprint</code> — server, CDN/WAF, and framework signals</li>
-            <li><code>js_extract_endpoints</code> — same-scope JS bundle route &amp; API extraction</li>
-            <li><code>check_exposed_paths</code> — signature-validated checks for <code>.git/HEAD</code>, <code>.env</code>, Swagger/OpenAPI, GraphQL, backups</li>
-            <li><code>check_security_posture</code> — security headers, cookie flags (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite</code>), and CORS reflection</li>
-            <li><code>check_open_redirect</code> — passive non-following redirect parameter checks</li>
+            <li>
+              <strong>Continue</strong> — resumes from saved state with remaining leads and step budget.
+            </li>
+            <li>
+              <strong>Go deeper</strong> — runs deeper passive tools on top leads and confirmed
+              subdomains: OpenAPI/Swagger/GraphQL discovery (<code>discover_api_docs</code>),
+              auth-flow inspection (<code>inspect_auth_flows</code>), and deep JS parameter extraction (
+              <code>discover_js_params</code>).
+            </li>
+            <li>
+              <strong>Overnight hunt (Nginep)</strong> — loops step-by-step for{" "}
+              <code>1h / 4h / 8h / Until stopped</code> with polite rate limiting, Screen Wake Lock (if
+              supported), automatic reload resume from saved state, and a{" "}
+              <strong>Morning Summary</strong> at the end.
+            </li>
           </ul>
           <p>
-            Every scan ends with a <strong>Coverage Summary</strong> (counts of every check run),{" "}
-            <strong>Ranked Leads</strong>, <strong>Suggested Next Manual Tests</strong>, and verified
-            findings only when backed by real request/response evidence.
+            In the browser, Overnight Hunt runs while the tab stays open. For true unattended overnight
+            runs with your browser closed, run the local CLI and import the JSON file via{" "}
+            <strong>Menu → Import CLI hunt JSON</strong>:
           </p>
+          <pre>{`VIKEY_API_KEY="vk-..." npx huntdesk hunt --overnight --hours 8 --i-am-authorized https://betterteam.com/bug-bounty`}</pre>
         </section>
 
         <section>
-          <h2>4. Reports &amp; ethics</h2>
+          <h2>4. Scope &amp; Ethics</h2>
           <ul>
-            <li>Reports are humanized in a hunter’s voice with no AI disclosure line by default (optional toggle only).</li>
-            <li>Only test systems you are authorized to test. Stay strictly inside confirmed scope.</li>
-            <li>Practice Lab uses a simulated target and never sends network requests.</li>
+            <li>Subdomains from <code>crt.sh</code> are candidates only — never probed unless you toggle them on.</li>
+            <li>Every HTTP tool call is passive/low-impact, rate-limited, SSRF-protected, and scope-guarded on the server.</li>
+            <li>Practice Lab stays a clearly labeled simulated demo with zero network requests.</li>
           </ul>
-        </section>
-
-        <section>
-          <h2>5. Run it locally</h2>
-          <p>You need Node.js 20 or newer.</p>
-          <pre>{`npm install
-npm run dev`}</pre>
-          <p>CLI:</p>
-          <pre>{`npx huntdesk serve
-npx huntdesk fresh
-npx huntdesk scan --lab`}</pre>
         </section>
 
         <p>
