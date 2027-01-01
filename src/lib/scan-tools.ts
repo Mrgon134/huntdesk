@@ -307,8 +307,25 @@ async function scopedFetch(
   }
   tracker.httpRequests += 1;
   await sleep(90);
+  const redirectBlock: { value?: { error: string; blocked?: boolean } } = {};
   try {
-    const res = await safeFetch(url, { timeoutMs: 6500, maxBytes: 220_000, ...init });
+    const res = await safeFetch(url, {
+      timeoutMs: 6500,
+      maxBytes: 220_000,
+      ...init,
+      beforeRedirect: (redirectUrl) => {
+        const redirectGuard = guardTarget(redirectUrl, program, tracker);
+        if (!redirectGuard.allowed) {
+          redirectBlock.value = { blocked: true, error: `Scope guard blocked redirect to ${redirectUrl}: ${redirectGuard.reason}` };
+          throw new SafeFetchError(redirectBlock.value.error, 403);
+        }
+        if (tracker.httpRequests >= MAX_HTTP_REQUESTS_PER_RUN) {
+          redirectBlock.value = { error: `Request cap (${MAX_HTTP_REQUESTS_PER_RUN}) reached for this scan run.` };
+          throw new SafeFetchError(redirectBlock.value.error);
+        }
+        tracker.httpRequests += 1;
+      },
+    });
     if (res.status === 429) {
       const now = Date.now();
       const retryAt = parseRetryAfter(res.headers["retry-after"], now);
@@ -320,6 +337,7 @@ async function scopedFetch(
     }
     return { ok: true, res };
   } catch (err) {
+    if (redirectBlock.value) return { ok: false, ...redirectBlock.value };
     return {
       ok: false,
       error: err instanceof SafeFetchError ? err.message : "Network request failed.",

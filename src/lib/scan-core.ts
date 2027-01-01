@@ -45,9 +45,17 @@ export async function scanAuthorizedUrl(input: AuthorizedScanInput): Promise<Aut
     return { ok: false, blocked: true, error: verdict.reason, httpStatus: 403 };
   }
 
+  const blockedRedirect: { message?: string } = {};
   try {
     const response = await safeFetch(input.url, {
       method: input.method === "HEAD" ? "HEAD" : "GET",
+      beforeRedirect: (url) => {
+        const redirectVerdict = evaluateScope(url, input.program);
+        if (!redirectVerdict.allowed) {
+          blockedRedirect.message = `Scope guard blocked redirect: ${redirectVerdict.reason}`;
+          throw new SafeFetchError(blockedRedirect.message, 403);
+        }
+      },
     });
     const headerBlob = Object.entries(response.headers)
       .map(([key, value]) => `${key}: ${value}`)
@@ -71,6 +79,9 @@ export async function scanAuthorizedUrl(input: AuthorizedScanInput): Promise<Aut
       retryAfter: response.headers["retry-after"] ?? null,
     };
   } catch (error) {
+    if (blockedRedirect.message) {
+      return { ok: false, blocked: true, error: blockedRedirect.message, httpStatus: 403 };
+    }
     const message = error instanceof SafeFetchError ? error.message : "Scan request failed.";
     return { ok: false, error: message, httpStatus: 400 };
   }

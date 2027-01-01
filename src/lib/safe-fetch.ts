@@ -101,6 +101,7 @@ export async function safeFetch(
     maxBytes?: number;
     timeoutMs?: number;
     followRedirects?: boolean;
+    beforeRedirect?: (url: string) => void;
   },
 ): Promise<SafeResponse> {
   let current = parseHttpUrl(rawUrl);
@@ -136,6 +137,7 @@ export async function safeFetch(
       const location = response.headers.get("location");
       if (!location) throw new SafeFetchError("Redirect without a location.");
       current = parseHttpUrl(new URL(location, current).toString());
+      if (hop < MAX_REDIRECTS) init?.beforeRedirect?.(current.toString());
       continue;
     }
 
